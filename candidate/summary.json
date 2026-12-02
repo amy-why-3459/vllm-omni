@@ -1,0 +1,21 @@
+{
+  "client": "cb0a29255d8cceb20d3e87cb5fb03618950bd7c3",
+  "server": "ad688ea3a72fea748c5df83088bcf65080575440",
+  "scorer": "f0e6d4ec7ba43449a6686a968c82c1603fd5eb3c",
+  "done": 120,
+  "correct": 100,
+  "voiced": 120,
+  "silent_correct": 0,
+  "wall_s": 629.7540989331901,
+  "pcm_s": 555.28,
+  "batch_rtf": 1.1341199015509116,
+  "median_session_s": 41.68688388355076,
+  "median_response_ttfp_ms": 483.983,
+  "p99_response_ttfp_ms": 882.653,
+  "eight_active_start_span_s": 5.383726196363568,
+  "mean_e2e_s": 39.897010990278794,
+  "measured_slot_utilization": 0.9502997532973125,
+  "first8_session_start_span_s": 22.60445216856897,
+  "retry": 0,
+  "unfinished": 0
+}
