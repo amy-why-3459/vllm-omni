@@ -17,3 +17,13 @@ The [machine-readable receipts](measurements.json) hold launch flags, source and
 | W3 | 7.065 s | 6.744 s | 5.401 s |
 
 All 18 expected decoded image pairs matched in each candidate run. The independent 70% acceptance target remains open.
+
+## Sixteen-tile search candidate
+
+The [sixteen-tile samples](group16/) come from runtime source `5484625da2b8b621802f7089b73d2e6d921bdf77`. All 18 decoded RGB outputs matched the original mainline. Fresh mainline and four-tile parent measurements preceded this round. The edit's first four-tile measurement was 5.401 s. Its refreshed four-tile measurement was 5.682 s, which served as the round's parent.
+
+| Workload | Refreshed mainline | Refreshed four-tile parent | Sixteen-tile candidate | Reduction vs original mainline |
+| --- | ---: | ---: | ---: | ---: |
+| W1 | 18.825 s | 14.859 s | 13.867 s | 27.62% |
+| W2 | 4.479 s | 3.399 s | 3.102 s | 33.46% |
+| W3 | 7.068 s | 5.682 s | 5.498 s | 22.18% |
