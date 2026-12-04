@@ -1,0 +1,42 @@
+{
+  "dimensions": [
+    512,
+    512
+  ],
+  "cohort": "independent_final",
+  "source": "quality invocations",
+  "arms": {
+    "stock": {
+      "revision": "21a1d1bcc99de83cc23dadbb323dbe82133097df",
+      "source_file_sha256": "e3d434ff562e8242a84fb907c587c1145a00502cf8633b706ff8dfe9175f4e64",
+      "published_quality_receipt": "results/trials.json",
+      "quality_result_sha256": "ba2e48457e25d1c5da3cff6f9e14715635ef0797b8feceeb892834dfde5d5c89",
+      "images": {
+        "42": {
+          "rgb_sha256": "bab7c0b8242e15170a8a2cab728228ec364db1174a6c7538b4eef066b84417d2",
+          "png_sha256": "ef4af4047a059427e51214ba3dac839a301567f909dbc87c9980e8a003837447"
+        },
+        "771": {
+          "rgb_sha256": "81637be4d4decc1f3d323a0829c7f87e17a9c0b0aa8e81fb59ad5c840b36af4d",
+          "png_sha256": "a500763efcd5483c1afbda0bc0a3a4935802cf4ca303b812b01ecbc32e351d42"
+        }
+      }
+    },
+    "packed": {
+      "revision": "d36dbd5de794aa94fd6e561f3bde7c8903a28fc5",
+      "source_file_sha256": "86b00c39edd0b8867a5b22b475b04656920acd06adda637aa6425e5adb66a84d",
+      "published_quality_receipt": "incremental/trials.json",
+      "quality_result_sha256": "b360bc45cd27262e7dde1e78907b52691d76d69f38ba37abf62d2cacc501d14c",
+      "images": {
+        "42": {
+          "rgb_sha256": "bab7c0b8242e15170a8a2cab728228ec364db1174a6c7538b4eef066b84417d2",
+          "png_sha256": "ef4af4047a059427e51214ba3dac839a301567f909dbc87c9980e8a003837447"
+        },
+        "771": {
+          "rgb_sha256": "81637be4d4decc1f3d323a0829c7f87e17a9c0b0aa8e81fb59ad5c840b36af4d",
+          "png_sha256": "a500763efcd5483c1afbda0bc0a3a4935802cf4ca303b812b01ecbc32e351d42"
+        }
+      }
+    }
+  }
+}
