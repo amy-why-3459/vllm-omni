@@ -1,0 +1,774 @@
+{
+  "issue": "https://github.com/InferMatrixLab/InferRSI/issues/1092",
+  "inferrsi": "80e93a83b2f0ea334474d0d8a9317ce44c61a316",
+  "model": "MiniMaxAI/MiniMax-H3-Image",
+  "model_revision": "492fd8c4eca666f1085f57e30738c1e0d86b3439",
+  "runtime": "quay.io/ascend/vllm-omni@sha256:333cf2cc24da537be6b8bb7f6b740f375dce2efdc78194e900e3ba8b6eeb1fd6",
+  "hardware": "4 × Ascend 910B1, 64 GiB each",
+  "precision": "native checkpoint",
+  "steps": 6,
+  "cfg": 1,
+  "seed": 42,
+  "concurrency": 1,
+  "launch": [
+    "--omni",
+    "--enforce-eager",
+    "--num-gpus",
+    "4",
+    "--tensor-parallel-size",
+    "4",
+    "--usp",
+    "1",
+    "--text-encoder-tp-size",
+    "4"
+  ],
+  "env": {
+    "HCCL_DETERMINISTIC": "true",
+    "TASK_QUEUE_ENABLE": "1",
+    "OMP_NUM_THREADS": "4",
+    "MKL_NUM_THREADS": "4",
+    "PYTORCH_NPU_ALLOC_CONF": "expandable_segments:True"
+  },
+  "runs": {
+    "mainline": {
+      "source_head": "b78f2a1ae915c373ac44c0417bb32cf6e32f300f",
+      "runtime_revision": "b78f2a1ae915c373ac44c0417bb32cf6e32f300f",
+      "receipts": {
+        "measure-001": {
+          "W1": {
+            "latency_s": 18.930030032992363,
+            "bytes": 67299411,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 28.329070657491684,
+                "stage_0_gen_ms": 17866.582900751382
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W2": {
+            "latency_s": 4.661455198191106,
+            "bytes": 4196346,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7356801070272923,
+                "stage_0_gen_ms": 4500.416225753725
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W3": {
+            "latency_s": 7.064554363954812,
+            "bytes": 4196346,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 1.0595968924462795,
+                "stage_0_gen_ms": 6455.770033877343
+              },
+              "peak_memory_mb": 26008.0
+            }
+          }
+        },
+        "measure-002": {
+          "W1": {
+            "latency_s": 19.742258442100137,
+            "bytes": 67299410,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 46.29539791494608,
+                "stage_0_gen_ms": 18631.802345160395
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W2": {
+            "latency_s": 4.662884724792093,
+            "bytes": 4196345,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.838031992316246,
+                "stage_0_gen_ms": 4473.657527938485
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W3": {
+            "latency_s": 7.123406010214239,
+            "bytes": 4196346,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 13.484972063452005,
+                "stage_0_gen_ms": 6394.740473013371
+              },
+              "peak_memory_mb": 26008.0
+            }
+          }
+        },
+        "measure-003": {
+          "W1": {
+            "latency_s": 19.15779468929395,
+            "bytes": 67299410,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 28.785461094230413,
+                "stage_0_gen_ms": 18091.90331446007
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W2": {
+            "latency_s": 4.6158573888242245,
+            "bytes": 4196346,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7636598311364651,
+                "stage_0_gen_ms": 4500.444537959993
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W3": {
+            "latency_s": 6.737266208045185,
+            "bytes": 4196346,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 26.393909007310867,
+                "stage_0_gen_ms": 6344.084101263434
+              },
+              "peak_memory_mb": 26008.0
+            }
+          }
+        },
+        "warmup-001": {
+          "W1": {
+            "latency_s": 24.874629836995155,
+            "bytes": 67299411,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.8032601326704025,
+                "stage_0_gen_ms": 23781.127813272178
+              },
+              "peak_memory_mb": 25934.0
+            }
+          },
+          "W2": {
+            "latency_s": 4.504975205287337,
+            "bytes": 4196345,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7134880870580673,
+                "stage_0_gen_ms": 4422.14385420084
+              },
+              "peak_memory_mb": 25934.0
+            }
+          },
+          "W3": {
+            "latency_s": 11.024175472091883,
+            "bytes": 4196345,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7021878845989704,
+                "stage_0_gen_ms": 9725.79198423773
+              },
+              "peak_memory_mb": 25942.0
+            }
+          }
+        }
+      },
+      "quality": {
+        "count": 18,
+        "different_rgb": 0
+      },
+      "heldout": {
+        "W1-43": {
+          "size": [
+            4736,
+            3552
+          ],
+          "rgb_sha256": "321d845bf4eec1fa3aa5b59e52bf18db4f3536e6ecc251691fba8b085bb74798"
+        },
+        "W1-44": {
+          "size": [
+            4736,
+            3552
+          ],
+          "rgb_sha256": "bf7d8269d30a801ce38e8d066a47c47f32e6cfcd4462e254afc32cc2a5d6a71a"
+        },
+        "W2-43": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "bdceb9ce2ec484aaceb2ad395e45f817b9618b5bdeeeaaa9bb339ff45a47d9db"
+        },
+        "W2-44": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "d2cb5b0b669c90966071e0249c55d5bbf3a455f88cf56797aa65231c7eb9aae1"
+        },
+        "W3-43": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "496a16c1d2342f103e031a2c5fc90e21c6775f202c8d8a46cd6af5eb15187d34"
+        },
+        "W3-44": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "b29853ae58d034712bb4afe56f992c6446e1c057a30bd458f5ae4e0e41f8a9a5"
+        }
+      }
+    },
+    "cpu-vote": {
+      "source_head": "2b370da00ed18cb7118dbeeb4fb45c9328502d75",
+      "runtime_revision": "2855d74a87496bd311643b59b9fe632ddba1f303",
+      "receipts": {
+        "measure-001": {
+          "W1": {
+            "latency_s": 18.361198897939175,
+            "bytes": 67299410,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 20.126385148614645,
+                "stage_0_gen_ms": 17492.10063414648
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W2": {
+            "latency_s": 4.252777531277388,
+            "bytes": 4196346,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7383278571069241,
+                "stage_0_gen_ms": 3996.708111371845
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W3": {
+            "latency_s": 6.730845111887902,
+            "bytes": 4196345,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 25.44530387967825,
+                "stage_0_gen_ms": 5915.207182988524
+              },
+              "peak_memory_mb": 26008.0
+            }
+          }
+        },
+        "measure-002": {
+          "W1": {
+            "latency_s": 18.526794760022312,
+            "bytes": 67299407,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 78.088637907058,
+                "stage_0_gen_ms": 17479.88902684301
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W2": {
+            "latency_s": 4.206771371886134,
+            "bytes": 4196347,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.5552838556468487,
+                "stage_0_gen_ms": 3978.4470540471375
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W3": {
+            "latency_s": 6.743881543166935,
+            "bytes": 4196345,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 26.259735692292452,
+                "stage_0_gen_ms": 5830.25672705844
+              },
+              "peak_memory_mb": 26008.0
+            }
+          }
+        },
+        "measure-003": {
+          "W1": {
+            "latency_s": 18.387170729693025,
+            "bytes": 67299409,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 68.57875967398286,
+                "stage_0_gen_ms": 17478.92694408074
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W2": {
+            "latency_s": 4.14818504313007,
+            "bytes": 4196346,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7561701349914074,
+                "stage_0_gen_ms": 4024.624239653349
+              },
+              "peak_memory_mb": 26008.0
+            }
+          },
+          "W3": {
+            "latency_s": 6.856400509830564,
+            "bytes": 4196346,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7088477723300457,
+                "stage_0_gen_ms": 5873.652889858931
+              },
+              "peak_memory_mb": 26008.0
+            }
+          }
+        },
+        "warmup-001": {
+          "W1": {
+            "latency_s": 21.97042276710272,
+            "bytes": 67299411,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.6857882253825665,
+                "stage_0_gen_ms": 20568.677396979183
+              },
+              "peak_memory_mb": 25934.0
+            }
+          },
+          "W2": {
+            "latency_s": 4.245567302685231,
+            "bytes": 4196346,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.6735767237842083,
+                "stage_0_gen_ms": 3986.924196127802
+              },
+              "peak_memory_mb": 25934.0
+            }
+          },
+          "W3": {
+            "latency_s": 8.638295064680278,
+            "bytes": 4196345,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.5508735775947571,
+                "stage_0_gen_ms": 7815.14217145741
+              },
+              "peak_memory_mb": 25942.0
+            }
+          }
+        }
+      },
+      "quality": {
+        "count": 18,
+        "different_rgb": 0
+      },
+      "heldout": {
+        "W1-43": {
+          "size": [
+            4736,
+            3552
+          ],
+          "rgb_sha256": "321d845bf4eec1fa3aa5b59e52bf18db4f3536e6ecc251691fba8b085bb74798"
+        },
+        "W1-44": {
+          "size": [
+            4736,
+            3552
+          ],
+          "rgb_sha256": "bf7d8269d30a801ce38e8d066a47c47f32e6cfcd4462e254afc32cc2a5d6a71a"
+        },
+        "W2-43": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "bdceb9ce2ec484aaceb2ad395e45f817b9618b5bdeeeaaa9bb339ff45a47d9db"
+        },
+        "W2-44": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "d2cb5b0b669c90966071e0249c55d5bbf3a455f88cf56797aa65231c7eb9aae1"
+        },
+        "W3-43": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "496a16c1d2342f103e031a2c5fc90e21c6775f202c8d8a46cd6af5eb15187d34"
+        },
+        "W3-44": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "b29853ae58d034712bb4afe56f992c6446e1c057a30bd458f5ae4e0e41f8a9a5"
+        }
+      }
+    },
+    "eager-tiles": {
+      "source_head": "cddd4710c74cbc2c98a04178a64656c8cb542113",
+      "runtime_revision": "612fb43723675769c689cbf7fda890853698ad83",
+      "receipts": {
+        "measure-001": {
+          "W1": {
+            "latency_s": 15.096213720738888,
+            "bytes": 67299408,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 60.558230150491,
+                "stage_0_gen_ms": 14078.523469157517
+              },
+              "peak_memory_mb": 25918.0
+            }
+          },
+          "W2": {
+            "latency_s": 3.4623761661350727,
+            "bytes": 4196347,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.6127748638391495,
+                "stage_0_gen_ms": 3123.2558181509376
+              },
+              "peak_memory_mb": 25920.0
+            }
+          },
+          "W3": {
+            "latency_s": 5.400608206167817,
+            "bytes": 4196344,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 23.2873079366982,
+                "stage_0_gen_ms": 5087.900397367775
+              },
+              "peak_memory_mb": 25920.0
+            }
+          }
+        },
+        "measure-002": {
+          "W1": {
+            "latency_s": 14.643275205045938,
+            "bytes": 67299409,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 54.86564198508859,
+                "stage_0_gen_ms": 13716.01377101615
+              },
+              "peak_memory_mb": 25920.0
+            }
+          },
+          "W2": {
+            "latency_s": 3.269567395094782,
+            "bytes": 4196346,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.5858549848198891,
+                "stage_0_gen_ms": 3134.710466954857
+              },
+              "peak_memory_mb": 25920.0
+            }
+          },
+          "W3": {
+            "latency_s": 5.577031300403178,
+            "bytes": 4196345,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 8.152223657816648,
+                "stage_0_gen_ms": 5134.685158263892
+              },
+              "peak_memory_mb": 25920.0
+            }
+          }
+        },
+        "measure-003": {
+          "W1": {
+            "latency_s": 14.528254233766347,
+            "bytes": 67299411,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 22.775985300540924,
+                "stage_0_gen_ms": 13760.002839844674
+              },
+              "peak_memory_mb": 25920.0
+            }
+          },
+          "W2": {
+            "latency_s": 3.1591668161563575,
+            "bytes": 4196346,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7071974687278271,
+                "stage_0_gen_ms": 3030.671813059598
+              },
+              "peak_memory_mb": 25920.0
+            }
+          },
+          "W3": {
+            "latency_s": 5.323757831938565,
+            "bytes": 4196346,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 12.553968466818333,
+                "stage_0_gen_ms": 5060.250645503402
+              },
+              "peak_memory_mb": 25920.0
+            }
+          }
+        },
+        "warmup-001": {
+          "W1": {
+            "latency_s": 18.589172722771764,
+            "bytes": 67299411,
+            "rgb_sha256": "45b858962ffda657f1c39cd5d8311412df23c6ce4c2d26c2ccc02ce9dad8fd47",
+            "seed": 42,
+            "workload": "W1",
+            "image": "W1.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7822709158062935,
+                "stage_0_gen_ms": 17343.456412665546
+              },
+              "peak_memory_mb": 25844.0
+            }
+          },
+          "W2": {
+            "latency_s": 3.2043844047002494,
+            "bytes": 4196346,
+            "rgb_sha256": "255b5e19db4b31d61e65ab86c3ccdd5d795002a2dc85c48ba706230af0b798e1",
+            "seed": 42,
+            "workload": "W2",
+            "image": "W2.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.7841391488909721,
+                "stage_0_gen_ms": 3070.812950376421
+              },
+              "peak_memory_mb": 25844.0
+            }
+          },
+          "W3": {
+            "latency_s": 8.445897059049457,
+            "bytes": 4196346,
+            "rgb_sha256": "25fbf04b463046239bc0e5eee0b1d5ed4c87c6b62d4ff68b1f9a5a801b62954a",
+            "seed": 42,
+            "workload": "W3",
+            "image": "W3.png",
+            "metrics": {
+              "stage_durations": {
+                "queue_wait_ms": 0.9745461866259575,
+                "stage_0_gen_ms": 7225.055585615337
+              },
+              "peak_memory_mb": 25918.0
+            }
+          }
+        }
+      },
+      "quality": {
+        "count": 18,
+        "different_rgb": 0
+      },
+      "heldout": {
+        "W1-43": {
+          "size": [
+            4736,
+            3552
+          ],
+          "rgb_sha256": "321d845bf4eec1fa3aa5b59e52bf18db4f3536e6ecc251691fba8b085bb74798"
+        },
+        "W1-44": {
+          "size": [
+            4736,
+            3552
+          ],
+          "rgb_sha256": "bf7d8269d30a801ce38e8d066a47c47f32e6cfcd4462e254afc32cc2a5d6a71a"
+        },
+        "W2-43": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "bdceb9ce2ec484aaceb2ad395e45f817b9618b5bdeeeaaa9bb339ff45a47d9db"
+        },
+        "W2-44": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "d2cb5b0b669c90966071e0249c55d5bbf3a455f88cf56797aa65231c7eb9aae1"
+        },
+        "W3-43": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "496a16c1d2342f103e031a2c5fc90e21c6775f202c8d8a46cd6af5eb15187d34"
+        },
+        "W3-44": {
+          "size": [
+            1024,
+            1024
+          ],
+          "rgb_sha256": "b29853ae58d034712bb4afe56f992c6446e1c057a30bd458f5ae4e0e41f8a9a5"
+        }
+      }
+    }
+  },
+  "inputs": {
+    "request.t2i.json": {
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/resolve/492fd8c4eca666f1085f57e30738c1e0d86b3439/examples/request.t2i.json",
+      "sha256": "8666560c55a0c8b0340eb1b654820c5dbfbab2c4f5b0cf1d6f3953d10e745993"
+    },
+    "prompt.edit.txt": {
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/resolve/492fd8c4eca666f1085f57e30738c1e0d86b3439/examples/prompt.edit.txt",
+      "sha256": "0ee16b68bbf40172416da46ecd45582e0178a2edfbfe16e2d3e55937c8a4c2a4"
+    },
+    "reference1.png": {
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/resolve/492fd8c4eca666f1085f57e30738c1e0d86b3439/examples/reference1.png",
+      "sha256": "e3ef31ce2bf5f9a6f45c13f65b4728a87cc767cbcc8f0313aa1a4c8014dae85d"
+    }
+  }
+}
