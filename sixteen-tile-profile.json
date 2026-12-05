@@ -1,0 +1,357 @@
+{
+  "source": "5484625da2b8b621802f7089b73d2e6d921bdf77",
+  "device_class": "Ascend 910B1, rank zero of original TP4",
+  "scope": "fresh diagnostic services with timing instrumentation, excluded from acceptance",
+  "stage_s": {
+    "_encode_references": {
+      "W1": 6e-05,
+      "W2": 6e-05,
+      "W3": 0.2093
+    },
+    "_encode_text": {
+      "W1": 0.132965,
+      "W2": 0.121416,
+      "W3": 0.368558
+    },
+    "_denoise": {
+      "W1": 11.292602,
+      "W2": 2.363099,
+      "W3": 3.695028
+    },
+    "vae.decode_latent": {
+      "W1": 1.147503,
+      "W2": 0.341613,
+      "W3": 0.293828
+    },
+    "forward": {
+      "W1": 12.672712,
+      "W2": 2.967087,
+      "W3": 4.712113
+    }
+  },
+  "instrumented_http_s": {
+    "W1": 13.850193039979786,
+    "W2": 3.2943115830421448,
+    "W3": 5.520084375049919
+  },
+  "kernel_trace_workload": "W2",
+  "operator_ms": [
+    {
+      "name": "MatMulV3",
+      "count": 1200,
+      "dur_ms": 828.74148
+    },
+    {
+      "name": "FlashAttentionScore",
+      "count": 410,
+      "dur_ms": 315.43006
+    },
+    {
+      "name": "_indexed_gate_rms_norm_scale_shift_kernel",
+      "count": 594,
+      "dur_ms": 221.03466
+    },
+    {
+      "name": "MatMulV2",
+      "count": 3416,
+      "dur_ms": 86.4671
+    },
+    {
+      "name": "EagleSplitNormRopeConcat",
+      "count": 300,
+      "dur_ms": 33.177459999999996
+    },
+    {
+      "name": "Mul",
+      "count": 1095,
+      "dur_ms": 18.59758
+    },
+    {
+      "name": "SwiGlu",
+      "count": 362,
+      "dur_ms": 17.847240000000003
+    },
+    {
+      "name": "Transpose",
+      "count": 664,
+      "dur_ms": 14.24316
+    },
+    {
+      "name": "Slice",
+      "count": 1382,
+      "dur_ms": 13.6419
+    },
+    {
+      "name": "ConcatD",
+      "count": 624,
+      "dur_ms": 11.63668
+    },
+    {
+      "name": "Cast",
+      "count": 3724,
+      "dur_ms": 11.37602
+    },
+    {
+      "name": "Add",
+      "count": 694,
+      "dur_ms": 5.61746
+    },
+    {
+      "name": "ScatterUpdate",
+      "count": 18,
+      "dur_ms": 5.5777
+    },
+    {
+      "name": "ReduceMean",
+      "count": 192,
+      "dur_ms": 4.250640000000001
+    },
+    {
+      "name": "RmsNorm",
+      "count": 210,
+      "dur_ms": 4.12
+    },
+    {
+      "name": "Pows",
+      "count": 192,
+      "dur_ms": 3.96382
+    },
+    {
+      "name": "Swish",
+      "count": 54,
+      "dur_ms": 2.09644
+    },
+    {
+      "name": "Triu",
+      "count": 50,
+      "dur_ms": 1.4605599999999999
+    },
+    {
+      "name": "Range",
+      "count": 231,
+      "dur_ms": 1.38224
+    },
+    {
+      "name": "_rms_norm_indexed_scale_shift_kernel",
+      "count": 6,
+      "dur_ms": 1.3674600000000001
+    },
+    {
+      "name": "AddRmsNorm",
+      "count": 50,
+      "dur_ms": 1.31902
+    },
+    {
+      "name": "RotaryPositionEmbedding",
+      "count": 100,
+      "dur_ms": 1.25082
+    },
+    {
+      "name": "_indexed_gate_kernel",
+      "count": 6,
+      "dur_ms": 1.22974
+    },
+    {
+      "name": "_indexed_scale_shift_kernel",
+      "count": 6,
+      "dur_ms": 1.2281
+    },
+    {
+      "name": "AsStrided",
+      "count": 50,
+      "dur_ms": 1.22306
+    },
+    {
+      "name": "ViewCopy",
+      "count": 121,
+      "dur_ms": 1.2062
+    },
+    {
+      "name": "Rsqrt",
+      "count": 192,
+      "dur_ms": 0.97454
+    },
+    {
+      "name": "Neg",
+      "count": 96,
+      "dur_ms": 0.8600800000000001
+    },
+    {
+      "name": "OnesLike",
+      "count": 50,
+      "dur_ms": 0.78464
+    },
+    {
+      "name": "RealDiv",
+      "count": 450,
+      "dur_ms": 0.65738
+    },
+    {
+      "name": "SliceV2",
+      "count": 48,
+      "dur_ms": 0.50826
+    },
+    {
+      "name": "TransData",
+      "count": 93,
+      "dur_ms": 0.45686
+    },
+    {
+      "name": "ClipByValueV2",
+      "count": 8,
+      "dur_ms": 0.42028
+    },
+    {
+      "name": "ViewCopy",
+      "count": 2,
+      "dur_ms": 0.3845
+    },
+    {
+      "name": "Sub",
+      "count": 227,
+      "dur_ms": 0.3459
+    },
+    {
+      "name": "IndexPutV3",
+      "count": 1,
+      "dur_ms": 0.2469
+    },
+    {
+      "name": "MemSet",
+      "count": 31,
+      "dur_ms": 0.21181999999999998
+    },
+    {
+      "name": "GatherV3",
+      "count": 12,
+      "dur_ms": 0.16246000000000002
+    },
+    {
+      "name": "ZerosLike",
+      "count": 17,
+      "dur_ms": 0.15774000000000002
+    },
+    {
+      "name": "Cast",
+      "count": 1,
+      "dur_ms": 0.15388
+    },
+    {
+      "name": "TensorMove",
+      "count": 20,
+      "dur_ms": 0.1399
+    },
+    {
+      "name": "IndexCheck",
+      "count": 9,
+      "dur_ms": 0.12796
+    },
+    {
+      "name": "Conv2D",
+      "count": 31,
+      "dur_ms": 0.11338
+    },
+    {
+      "name": "LayerNormV3",
+      "count": 2,
+      "dur_ms": 0.10792
+    },
+    {
+      "name": "Index",
+      "count": 8,
+      "dur_ms": 0.1076
+    },
+    {
+      "name": "Pack",
+      "count": 3,
+      "dur_ms": 0.07659999999999999
+    },
+    {
+      "name": "NonZero",
+      "count": 3,
+      "dur_ms": 0.05056
+    },
+    {
+      "name": "Cos",
+      "count": 10,
+      "dur_ms": 0.040799999999999996
+    },
+    {
+      "name": "Sin",
+      "count": 10,
+      "dur_ms": 0.039479999999999994
+    },
+    {
+      "name": "BroadcastTo",
+      "count": 8,
+      "dur_ms": 0.03282
+    },
+    {
+      "name": "MaskedFill",
+      "count": 3,
+      "dur_ms": 0.027899999999999998
+    },
+    {
+      "name": "Tile",
+      "count": 2,
+      "dur_ms": 0.01634
+    },
+    {
+      "name": "GatherV2",
+      "count": 1,
+      "dur_ms": 0.015359999999999999
+    },
+    {
+      "name": "ReduceMax",
+      "count": 1,
+      "dur_ms": 0.00928
+    },
+    {
+      "name": "Exp",
+      "count": 6,
+      "dur_ms": 0.009
+    },
+    {
+      "name": "Muls",
+      "count": 6,
+      "dur_ms": 0.00746
+    },
+    {
+      "name": "Fill",
+      "count": 4,
+      "dur_ms": 0.00638
+    },
+    {
+      "name": "Equal",
+      "count": 2,
+      "dur_ms": 0.00418
+    },
+    {
+      "name": "GreaterEqual",
+      "count": 1,
+      "dur_ms": 0.0033599999999999997
+    },
+    {
+      "name": "Less",
+      "count": 1,
+      "dur_ms": 0.00318
+    },
+    {
+      "name": "SelectV2",
+      "count": 1,
+      "dur_ms": 0.0028
+    },
+    {
+      "name": "LogicalOr",
+      "count": 1,
+      "dur_ms": 0.0019
+    }
+  ],
+  "rank_timeline_ms": {
+    "Computing": 1616.755999999965,
+    "Communication(Not Overlapped)": 1062.9551999999996,
+    "Overlapped": 0.0,
+    "Free": 393.96010000002275,
+    "Stage": 3073.67125
+  }
+}

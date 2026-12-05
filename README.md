@@ -1,6 +1,20 @@
 # MiniMax-H3-Image on four Ascend 910B1 devices
 
-This branch contains search-round evidence for [InferRSI #1092](https://github.com/InferMatrixLab/InferRSI/issues/1092). Both image directories hold the original full-resolution PNG bytes from independently served seed-42 requests. The first measured repetition is shown for each arm. The model release supplies the [generation request](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/492fd8c4eca666f1085f57e30738c1e0d86b3439/examples/request.t2i.json), [edit prompt](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/492fd8c4eca666f1085f57e30738c1e0d86b3439/examples/prompt.edit.txt) and [conditioning image](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/492fd8c4eca666f1085f57e30738c1e0d86b3439/examples/reference1.png).
+## Independent final measurements
+
+Distinct services on the same four physical Ascend 910B1 devices served three workloads with identical model weights, serving flags and input fixtures. Latencies are complete HTTP medians in seconds. Each arm used one warmup and three timed requests per workload with seed 42, plus held-out seeds 43 and 44. The candidate matched all 18 mainline RGB images after decoding. The independent measurements met 0 of the three 70% latency-reduction targets.
+
+| Workload | Initial mainline | Independent mainline | Independent candidate | Reduction vs independent mainline | First measured output |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 4736×3552 text to image | 19.158 | 19.019 | 13.632 | 28.32% | [Mainline](independent-mainline/W1.png) · [Candidate](independent-candidate/W1.png) |
+| 1024×1024 text to image | 4.661 | 4.687 | 2.975 | 36.54% | [Mainline](independent-mainline/W2.png) · [Candidate](independent-candidate/W2.png) |
+| 1024×1024 single-reference edit | 7.065 | 6.721 | 5.122 | 23.79% | [Mainline](independent-mainline/W3.png) · [Candidate](independent-candidate/W3.png) |
+
+The measured engine source is `f0a837af1a48971ea5e92f3f195966fdaa7da262`. [Independent timings and decoded RGB hashes](reviewed-release-pair.json) · [Retained search implementation replay](final-pair.json) · [Search attempts and reference refreshes](search-attempts.json).
+
+Stage profiling of the retained search candidate measured 11.293 s, 2.363 s and 3.695 s in denoising for W1, W2 and W3 respectively. Profiling used a separate instrumented service. [Stage and kernel timings](sixteen-tile-profile.json).
+
+This branch contains search-round evidence for [InferRSI #1092](https://github.com/InferMatrixLab/InferRSI/issues/1092). The search galleries below hold the full-resolution PNGs from independent seed-42 requests. The first measured repetition is shown for each arm. The model release supplies the [generation request](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/492fd8c4eca666f1085f57e30738c1e0d86b3439/examples/request.t2i.json), [edit prompt](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/492fd8c4eca666f1085f57e30738c1e0d86b3439/examples/prompt.edit.txt) and [conditioning image](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/492fd8c4eca666f1085f57e30738c1e0d86b3439/examples/reference1.png).
 
 | Request | Mainline output | Candidate output |
 | --- | --- | --- |
@@ -16,7 +30,7 @@ The [machine-readable receipts](measurements.json) hold launch flags, source and
 | W2 | 4.661 s | 4.207 s | 3.270 s |
 | W3 | 7.065 s | 6.744 s | 5.401 s |
 
-All 18 expected decoded image pairs matched in each candidate run. The independent 70% acceptance target remains open.
+All 18 expected decoded image pairs matched in each candidate run. The independent final assessment appears above.
 
 ## Sixteen-tile search candidate
 
