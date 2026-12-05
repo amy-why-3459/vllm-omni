@@ -1,6 +1,10 @@
 # MiniMax-H3-Image on four Ascend 910B1 devices
 
-## Independent final measurements
+## December 5 follow-up measurements
+
+The [new independent measurements and full-resolution images](december-5-search/README.md) cover the row-sharded Ascend implementation.
+
+## Earlier independent measurements
 
 Distinct services on the same four physical Ascend 910B1 devices served three workloads with identical model weights, serving flags and input fixtures. Latencies are complete HTTP medians in seconds. Each arm used one warmup and three timed requests per workload with seed 42, plus held-out seeds 43 and 44. The candidate matched all 18 mainline RGB images after decoding. The independent measurements met 0 of the three 70% latency-reduction targets.
 

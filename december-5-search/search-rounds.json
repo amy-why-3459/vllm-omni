@@ -1,0 +1,302 @@
+{
+  "baseline": "b78f2a1ae915c373ac44c0417bb32cf6e32f300f",
+  "attempts": [
+    {
+      "round": 1,
+      "reference_epoch": 0,
+      "verdict": "PASS",
+      "quality_passed": true,
+      "retained_snapshot_revision": "34da2b4d39c4a26d8fe8fb59e7e2e88a15b08a2e",
+      "http": {
+        "W1": {
+          "value": 13.508994889911264,
+          "unit": "s",
+          "parent_change": 30.48135355052462,
+          "initial_change": 30.48135355052462
+        },
+        "W2": {
+          "value": 2.9153055772185326,
+          "unit": "s",
+          "parent_change": 42.130778358479894,
+          "initial_change": 42.130778358479894
+        },
+        "W3": {
+          "value": 4.822083067148924,
+          "unit": "s",
+          "parent_change": 31.166924992080826,
+          "initial_change": 31.166924992080826
+        }
+      }
+    },
+    {
+      "round": 2,
+      "reference_epoch": 0,
+      "verdict": "FAIL",
+      "quality_passed": null,
+      "retained_snapshot_revision": "2675cbee380a0c5626810b3d86ce0c63eeef4f51",
+      "http": {
+        "W1": {
+          "value": 13.601800238713622,
+          "unit": "s",
+          "parent_change": -0.686989295344737,
+          "initial_change": 30.00376789114817
+        },
+        "W2": {
+          "value": 2.955443483311683,
+          "unit": "s",
+          "parent_change": -1.3767992764396795,
+          "initial_change": 41.33403533363817
+        },
+        "W3": {
+          "value": 5.196850734762847,
+          "unit": "s",
+          "parent_change": -7.771904017313133,
+          "initial_change": 25.817284470300194
+        }
+      }
+    },
+    {
+      "round": 3,
+      "reference_epoch": 1,
+      "verdict": "PASS",
+      "quality_passed": true,
+      "retained_snapshot_revision": "bf16b41780b4809f07288637867e9836377761e9",
+      "http": {
+        "W1": {
+          "value": 12.20968252280727,
+          "unit": "s",
+          "parent_change": 9.494304535188684,
+          "initial_change": 37.773900556136205
+        },
+        "W2": {
+          "value": 2.79033160302788,
+          "unit": "s",
+          "parent_change": 5.45531235338631,
+          "initial_change": 42.00485150982517
+        },
+        "W3": {
+          "value": 4.903507364913821,
+          "unit": "s",
+          "parent_change": 3.0345156163885143,
+          "initial_change": 28.425954225616554
+        }
+      }
+    },
+    {
+      "round": 4,
+      "reference_epoch": 1,
+      "verdict": "FAIL",
+      "quality_passed": null,
+      "retained_snapshot_revision": "9d009e865de192775e00ed17fcf49516b1d0a3c3",
+      "http": {
+        "W1": {
+          "value": 12.004194850102067,
+          "unit": "s",
+          "parent_change": 1.682989482497676,
+          "initial_change": 38.82115926514498
+        },
+        "W2": {
+          "value": 2.859200591687113,
+          "unit": "s",
+          "parent_change": -2.4681291852373697,
+          "initial_change": 40.57345632391741
+        },
+        "W3": {
+          "value": 4.461007149890065,
+          "unit": "s",
+          "parent_change": 9.02415724283373,
+          "initial_change": 34.88490866135471
+        }
+      }
+    },
+    {
+      "round": 5,
+      "reference_epoch": 2,
+      "verdict": "PASS",
+      "quality_passed": true,
+      "retained_snapshot_revision": "e1906ca00aedb49e3259902722c3724cef49e38f",
+      "http": {
+        "W1": {
+          "value": 11.178768025245517,
+          "unit": "s",
+          "parent_change": 8.606047135568279,
+          "initial_change": 41.66130003474207
+        },
+        "W2": {
+          "value": 2.6437171953730285,
+          "unit": "s",
+          "parent_change": 6.013808217354226,
+          "initial_change": 43.765874797704804
+        },
+        "W3": {
+          "value": 4.25770880561322,
+          "unit": "s",
+          "parent_change": 10.12625074872265,
+          "initial_change": 37.27661283913571
+        }
+      }
+    },
+    {
+      "round": 6,
+      "reference_epoch": 2,
+      "verdict": "PASS",
+      "quality_passed": true,
+      "retained_snapshot_revision": "bd96285823e8d13b3d1843d9ba2f7ccaed523bcb",
+      "http": {
+        "W1": {
+          "value": 10.693350499030203,
+          "unit": "s",
+          "parent_change": 4.342316837768478,
+          "initial_change": 44.19455122626869
+        },
+        "W2": {
+          "value": 2.5634968751110137,
+          "unit": "s",
+          "parent_change": 3.034376006723207,
+          "initial_change": 45.472229600433934
+        },
+        "W3": {
+          "value": 4.04159629624337,
+          "unit": "s",
+          "parent_change": 5.075793560257919,
+          "initial_change": 40.4603224854225
+        }
+      }
+    },
+    {
+      "round": 7,
+      "reference_epoch": 3,
+      "verdict": "FAIL",
+      "quality_passed": null,
+      "retained_snapshot_revision": "9f454b999ab30adb87f0b5384cfe5f1e7a3d8fb2",
+      "http": {
+        "W1": {
+          "value": 11.341232259757817,
+          "unit": "s",
+          "parent_change": -2.872561684107091,
+          "initial_change": 41.35124134265189
+        },
+        "W2": {
+          "value": 2.6380302030593157,
+          "unit": "s",
+          "parent_change": -4.053478324127187,
+          "initial_change": 45.525616108652144
+        },
+        "W3": {
+          "value": 4.133740303106606,
+          "unit": "s",
+          "parent_change": 1.3622208604462254,
+          "initial_change": 40.718342023390775
+        }
+      }
+    },
+    {
+      "round": 8,
+      "reference_epoch": 3,
+      "verdict": "FAIL",
+      "quality_passed": null,
+      "retained_snapshot_revision": "f8c0e38aba00fcb9a18337ef63815fbeea1869d4",
+      "http": {
+        "W1": {
+          "value": 10.933047775179148,
+          "unit": "s",
+          "parent_change": 0.8299445873949509,
+          "initial_change": 43.46208016293363
+        },
+        "W2": {
+          "value": 2.5628646495752037,
+          "unit": "s",
+          "parent_change": -1.088676298316486,
+          "initial_change": 47.07775801026899
+        },
+        "W3": {
+          "value": 4.00971700809896,
+          "unit": "s",
+          "parent_change": 4.32161876261493,
+          "initial_change": 42.4969507449522
+        }
+      }
+    },
+    {
+      "round": 9,
+      "reference_epoch": 4,
+      "verdict": "FAIL",
+      "quality_passed": null,
+      "retained_snapshot_revision": "9ca10ced1016396e3a506388abc7f710f93a360a",
+      "http": {
+        "W1": {
+          "value": 10.773448429070413,
+          "unit": "s",
+          "parent_change": 0.8730036853190318,
+          "initial_change": 42.48266135175372
+        },
+        "W2": {
+          "value": 2.5927801309153438,
+          "unit": "s",
+          "parent_change": -2.6534507296993346,
+          "initial_change": 44.90697169616044
+        },
+        "W3": {
+          "value": 4.0874065440148115,
+          "unit": "s",
+          "parent_change": 3.447481797364885,
+          "initial_change": 42.36404691050768
+        }
+      }
+    },
+    {
+      "round": 10,
+      "reference_epoch": 4,
+      "verdict": "PASS",
+      "quality_passed": true,
+      "retained_snapshot_revision": "1faa0ef40c22a2d83a225c7cf9847b04b1ae8679",
+      "http": {
+        "W1": {
+          "value": 10.471018502023071,
+          "unit": "s",
+          "parent_change": 3.6556754047081266,
+          "initial_change": 44.09727571092296
+        },
+        "W2": {
+          "value": 2.4860361558385193,
+          "unit": "s",
+          "parent_change": 1.5727608397223323,
+          "initial_change": 47.1751350356009
+        },
+        "W3": {
+          "value": 3.8706540688872337,
+          "unit": "s",
+          "parent_change": 8.567598202440013,
+          "initial_change": 45.42044351651144
+        }
+      }
+    },
+    {
+      "round": 11,
+      "reference_epoch": 5,
+      "verdict": "PASS",
+      "quality_passed": true,
+      "retained_snapshot_revision": "676ea840e7c452c8120db53efb8d7e73f6c67685",
+      "http": {
+        "W1": {
+          "value": 10.475429713260382,
+          "unit": "s",
+          "parent_change": 1.3821222556637747,
+          "initial_change": 46.11643763318033
+        },
+        "W2": {
+          "value": 2.4147032448090613,
+          "unit": "s",
+          "parent_change": 7.2657185466042336,
+          "initial_change": 49.914991509988916
+        },
+        "W3": {
+          "value": 3.8374319192953408,
+          "unit": "s",
+          "parent_change": 3.9102921596490385,
+          "initial_change": 43.299366148447405
+        }
+      }
+    }
+  ]
+}
