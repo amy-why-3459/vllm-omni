@@ -45,3 +45,5 @@ The [sixteen-tile samples](group16/) come from runtime source `5484625da2b8b6218
 | W1 | 18.825 s | 14.859 s | 13.867 s | 27.62% |
 | W2 | 4.479 s | 3.399 s | 3.102 s | 33.46% |
 | W3 | 7.068 s | 5.682 s | 5.498 s | 22.18% |
+
+[December 6 matched four-device mainline, previous PR and repaired candidate](december-6-search/README.md)
