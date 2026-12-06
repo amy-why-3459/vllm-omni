@@ -1,0 +1,26 @@
+{
+  "candidate/W1.png": {
+    "dec6": "c77a74382ada83d5a2308068b6727009db32a97dd75d49ffb0cd30f3fe70001e",
+    "gallery": "c77a74382ada83d5a2308068b6727009db32a97dd75d49ffb0cd30f3fe70001e"
+  },
+  "candidate/W2.png": {
+    "dec6": "8d92427ce009826f6c96b8df331e9c2328ba2c0cc73c5f82ded9f219bc54f46a",
+    "gallery": "8d92427ce009826f6c96b8df331e9c2328ba2c0cc73c5f82ded9f219bc54f46a"
+  },
+  "candidate/W3.png": {
+    "dec6": "d58c427bf20009516f5bd46a20c6c8cf168d3835abf012c23b20897343791077",
+    "gallery": "d58c427bf20009516f5bd46a20c6c8cf168d3835abf012c23b20897343791077"
+  },
+  "mainline/W1.png": {
+    "dec6": "c77a74382ada83d5a2308068b6727009db32a97dd75d49ffb0cd30f3fe70001e",
+    "gallery": "c77a74382ada83d5a2308068b6727009db32a97dd75d49ffb0cd30f3fe70001e"
+  },
+  "mainline/W2.png": {
+    "dec6": "8d92427ce009826f6c96b8df331e9c2328ba2c0cc73c5f82ded9f219bc54f46a",
+    "gallery": "8d92427ce009826f6c96b8df331e9c2328ba2c0cc73c5f82ded9f219bc54f46a"
+  },
+  "mainline/W3.png": {
+    "dec6": "d58c427bf20009516f5bd46a20c6c8cf168d3835abf012c23b20897343791077",
+    "gallery": "d58c427bf20009516f5bd46a20c6c8cf168d3835abf012c23b20897343791077"
+  }
+}
