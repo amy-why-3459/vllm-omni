@@ -245,3 +245,12 @@ def test_platform_connector_overlay_preserves_inherited_options(tmp_path, monkey
     # Worker resolution also adds transport-owned role/wakeup metadata.
     for key, value in expected["connector_of_shared_memory"]["extra"].items():
         assert stage_extra[key] == value
+
+
+def test_epd_overlay_only_changes_the_cuda_thinker(monkeypatch):
+    base = resolve_deploy_yaml(get_deploy_config_path(_DEPLOY))
+    epd = resolve_deploy_yaml(get_deploy_config_path("minicpmo_4_5_duplex_epd.yaml"))
+    assert epd["platforms"]["cuda"]["stages"][0]["additional_config"].pop("minicpmo_duplex_epd") is True
+    assert epd == base
+    _, stages = _resolve_stages(monkeypatch, "cuda", "minicpmo_4_5_duplex_epd.yaml")
+    assert stages[0].yaml_engine_args["additional_config"]["minicpmo_duplex_epd"] is True

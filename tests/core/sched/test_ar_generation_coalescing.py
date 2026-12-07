@@ -582,3 +582,41 @@ def test_real_upstream_empty_step_preserves_tokens_and_emits_finished_ids(
     assert request.num_in_flight_tokens == 1
     assert request.num_output_placeholders == int(async_scheduling)
     cache.allocate_slots.assert_called_once()
+
+
+@pytest.mark.parametrize("epd", [False, True])
+def test_duplex_epd_dispatches_one_phase_at_a_time(monkeypatch, epd):
+    s = scheduler()
+    s._duplex_epd = epd
+    s.num_waiting_for_streaming_input = 0
+    decode, chunk, new, resumed = s.requests.values()
+    decode.status = chunk.status = RequestStatus.RUNNING
+    decode.num_computed_tokens = decode.num_prompt_tokens
+    decode.num_output_placeholders = 1
+    # Even a one-token prompt tail belongs to P.
+    chunk.num_computed_tokens = chunk.num_prompt_tokens - 1
+    s.running = [chunk, decode]
+    s.waiting.add_request(new)
+    resumed.status = RequestStatus.PREEMPTED
+    s.waiting.add_request(resumed)
+    prepare_schedule_boundary(monkeypatch, s)
+    seen = []
+
+    def book(self, throttle_prefills=False):
+        ids = [r.request_id for r in (*self.running, *self.waiting)]
+        seen.append(ids)
+        out = SchedulerOutput.make_empty()
+        out.num_scheduled_tokens = dict.fromkeys(ids, 1)
+        out.total_num_scheduled_tokens = len(ids)
+        return out
+
+    monkeypatch.setattr(VLLMScheduler, "schedule", book)
+    for _ in range(2):
+        s.schedule()
+        assert s.running == [chunk, decode]
+        assert list(s.waiting) == [new, resumed]
+        assert s.max_num_active_reqs == s.max_num_running_reqs == 128
+    if epd:
+        assert seen == [[decode.request_id], [r.request_id for r in (chunk, new, resumed)]]
+    else:
+        assert seen == [[r.request_id for r in (chunk, decode, new, resumed)]] * 2
