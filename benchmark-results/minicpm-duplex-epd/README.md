@@ -1,0 +1,7 @@
+# MiniCPM-o 4.5 single-GPU duplex EPD measurements
+
+This directory contains the C16 and C32 comparisons for the opt-in Thinker encoder, prefill and decode profile stacked on [vllm-omni #11382](https://github.com/vllm-project/vllm-omni/pull/11382). Each configuration replayed the same 120 real-time Omni-DuplexEval `PR_correction` clips once, after two warmups. One NVIDIA L20X served MiniCPM-o 4.5. A separate GPU served Qwen2.5-VL-7B-Instruct for judging. The four runs used the same 32-session deployment capacity and one Code2Wav replica.
+
+[comparison.json](comparison.json) contains the revisions, workload pins, aggregate metrics and paired outcome changes. [paired.csv](paired.csv) records whether each sample produced audio and nonempty judged text, and whether the judge credited it. Each configuration directory contains the resolved deployment, per-response timing rows and acknowledged session intervals. The first two admission intervals in each file are warmups. Output latency and busy RTF use only responses that produced audio.
+
+The single-session capture in [representative-output](representative-output) uses the historical server revisions and deployment settings, with clip 0 from the same public dataset. The WAVs contain the generated 24 kHz mono PCM. The event logs give the received audio packet sizes, arrival times and terminal events. The capture is separate from the four timed replays. The historical accuracy metric measures correction success on text.

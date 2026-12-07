@@ -1,0 +1,324 @@
+[
+  {
+    "type": "session.created",
+    "elapsed_s": 1.714901689440012,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 2.0367464385926723,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 2.8426540065556765,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 3.933268578723073,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 4.811417365446687,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 5.8123100735247135,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 6.813205370679498,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 7.818023730069399,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 8.817787865176797,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 9.815246518701315,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 10.817164501175284,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 11.85012817569077,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 12.82539202645421,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 13.832286421209574,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 14.827917350456119,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 15.824351089075208,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.created",
+    "elapsed_s": 18.905083686113358,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.output_audio.delta",
+    "elapsed_s": 18.90530413389206,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 36480,
+    "text": ""
+  },
+  {
+    "type": "response.output_audio_transcript.delta",
+    "elapsed_s": 18.905342653393745,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 0,
+    "text": " No, she is"
+  },
+  {
+    "type": "response.output_audio.delta",
+    "elapsed_s": 18.928130434826016,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 48000,
+    "text": ""
+  },
+  {
+    "type": "response.output_audio_transcript.delta",
+    "elapsed_s": 18.92816950380802,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 0,
+    "text": " wearing orange"
+  },
+  {
+    "type": "response.output_audio.delta",
+    "elapsed_s": 18.949507225304842,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 48000,
+    "text": ""
+  },
+  {
+    "type": "response.output_audio_transcript.delta",
+    "elapsed_s": 18.94955673068762,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 0,
+    "text": " clothes. And"
+  },
+  {
+    "type": "response.output_audio.delta",
+    "elapsed_s": 19.932508753612638,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 48000,
+    "text": ""
+  },
+  {
+    "type": "response.output_audio_transcript.delta",
+    "elapsed_s": 19.93255782313645,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 0,
+    "text": " now there's another girl"
+  },
+  {
+    "type": "response.output_audio.delta",
+    "elapsed_s": 20.94053854048252,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 48000,
+    "text": ""
+  },
+  {
+    "type": "response.output_audio_transcript.delta",
+    "elapsed_s": 20.940584262833,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 0,
+    "text": " playing the cello."
+  },
+  {
+    "type": "response.output_audio.delta",
+    "elapsed_s": 21.977224873378873,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 48000,
+    "text": ""
+  },
+  {
+    "type": "response.output_audio_transcript.delta",
+    "elapsed_s": 21.97727189399302,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.output_audio.delta",
+    "elapsed_s": 22.00394436530769,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 28800,
+    "text": ""
+  },
+  {
+    "type": "response.output_audio_transcript.delta",
+    "elapsed_s": 22.003977010026574,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.done",
+    "elapsed_s": 22.004091627895832,
+    "response_id": "resp-duplex-3235779b5ab845359692a017072a5285-0-ab66ba38",
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 22.830802593380213,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 23.82433781772852,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 24.818804908543825,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 25.821092849597335,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 26.819416169077158,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 27.823943816125393,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 28.851353455334902,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 29.82515710219741,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 30.820345725864172,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 31.81640387326479,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 31.831553485244513,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 32.808468187227845,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "response.listen",
+    "elapsed_s": 33.80468273162842,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  },
+  {
+    "type": "session.closed",
+    "elapsed_s": 33.861957805231214,
+    "response_id": null,
+    "nbytes": 0,
+    "text": ""
+  }
+]

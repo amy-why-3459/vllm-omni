@@ -1,0 +1,30 @@
+{
+  "baseline": {
+    "revision": "432b544719eec60d610d74d38feda3211d72d130",
+    "video_sha256": "1d831fff34c57250dc6a486487f53097308900f60bc518a039ad02553906490f",
+    "input_audio_sha256": "29a72ac4fac6e7911514633648e53ab1a1d7a1c7f02585035067f2c1f61ba887",
+    "sample_id": "0",
+    "text": "No, she is wearing orange clothes. . And now there's another girl playing the cello.",
+    "model_config_sha256": "b0c03cf9f0cfc1178ade50e4ba62727ca7a77aa6a6a71eda6668d8f289e96c1d",
+    "input_reference_sha256": null,
+    "rate_hz": 24000,
+    "pcm_bytes": 305280,
+    "output_seconds": 6.36,
+    "packets": 7,
+    "audio_sha256": "3a6b21c1feaad0c1d33d5d2d90ed1aa584ba04d47aed7186692b4d4af2fedd52"
+  },
+  "epd": {
+    "revision": "c5854c195982f45d95586737a0170a26aff4cf0d",
+    "video_sha256": "1d831fff34c57250dc6a486487f53097308900f60bc518a039ad02553906490f",
+    "input_audio_sha256": "29a72ac4fac6e7911514633648e53ab1a1d7a1c7f02585035067f2c1f61ba887",
+    "sample_id": "0",
+    "text": "No, she is wearing orange clothes. . And now there's another girl playing the cello.",
+    "model_config_sha256": "b0c03cf9f0cfc1178ade50e4ba62727ca7a77aa6a6a71eda6668d8f289e96c1d",
+    "input_reference_sha256": null,
+    "rate_hz": 24000,
+    "pcm_bytes": 305280,
+    "output_seconds": 6.36,
+    "packets": 7,
+    "audio_sha256": "3a6b21c1feaad0c1d33d5d2d90ed1aa584ba04d47aed7186692b4d4af2fedd52"
+  }
+}
