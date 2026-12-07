@@ -73,24 +73,27 @@ def _session_stats_error_message(event: Mapping[str, object]) -> str:
 
 
 class RealtimeEventCollector(EventCollector):
-    """Probe event collector that remembers unavailable VAD backends."""
+    """Remember errors that prevent session creation or continued streaming."""
 
     def __init__(self) -> None:
         super().__init__()
-        self._backend_error: dict[str, object] | None = None
+        self._terminal_error: dict[str, object] | None = None
 
     def add(self, event: dict[str, object] | DuplexEvent, *, received_at_s: float | None = None) -> None:
         super().add(event, received_at_s=received_at_s)
         event = self.events[-1]
         error = event.get("error")
         if (
-            self._backend_error is None
+            self._terminal_error is None
             and event.get("type") == "error"
             and isinstance(error, dict)
             and isinstance(error.get("code"), str)
-            and error.get("code") in _BACKEND_UNAVAILABLE_CODES
+            and (
+                error["code"] in _BACKEND_UNAVAILABLE_CODES
+                or (error["code"] == "resource_exhausted" and not self.count("session.created"))
+            )
         ):
-            self._backend_error = self.events[-1]
+            self._terminal_error = self.events[-1]
 
 
 class RealtimeDuplexClient:
@@ -199,9 +202,9 @@ class RealtimeDuplexClient:
         )
 
     def raise_if_reader_stopped(self) -> None:
-        """Stop waiting after a transport failure or an unavailable backend."""
+        """Stop waiting after a transport failure or terminal protocol error."""
 
-        event = self.events._backend_error
+        event = self.events._terminal_error
         if event is not None:
             error = event["error"]
             assert isinstance(error, dict)
