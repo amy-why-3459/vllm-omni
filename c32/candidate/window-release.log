@@ -1,0 +1,4 @@
+(APIServer pid=118274) ERROR 12-10 21:29:23 [manager.py:346] duplex control task duplex-close-duplex-c360c28f877a4f0ea5f441f29d453989 failed: TimeoutError('Timed out releasing the Stage-0 window for duplex-c360c28f877a4f0ea5f441f29d453989')
+(APIServer pid=118274) WARNING 12-10 21:29:27 [manager.py:1297] duplex close cleanup remains pending for session duplex-c360c28f877a4f0ea5f441f29d453989: Timed out releasing the Stage-0 window for duplex-c360c28f877a4f0ea5f441f29d453989
+(APIServer pid=118274) WARNING 12-10 21:29:37 [manager.py:1297] duplex close cleanup remains pending for session duplex-c360c28f877a4f0ea5f441f29d453989: Timed out releasing the Stage-0 window for duplex-c360c28f877a4f0ea5f441f29d453989
+(APIServer pid=118274) WARNING 12-10 21:29:47 [manager.py:1297] duplex close cleanup remains pending for session duplex-c360c28f877a4f0ea5f441f29d453989: Timed out releasing the Stage-0 window for duplex-c360c28f877a4f0ea5f441f29d453989

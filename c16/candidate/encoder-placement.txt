@@ -1,0 +1,3 @@
+MiniCPM-o EC consumer pid=3921011 connected to encoder producer pid=3924283 GPU=0e488755-d8ed-b688-81e7-8e377dc10fd5
+nvidia-smi compute process 3921011 on GPU-0e488755-d8ed-b688-81e7-8e377dc10fd5
+nvidia-smi compute process 3924283 on GPU-0e488755-d8ed-b688-81e7-8e377dc10fd5
