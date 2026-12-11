@@ -1,0 +1,26 @@
+{
+  "baseline": {
+    "revision": "d4eeadee5000e4b7c0403b961488d5964d2e5c1a",
+    "record": "baseline.json.gz",
+    "sha256": "33528ba1c1c2a93cb7f88267795eab9939db66a24fc1561e0c7e73c5cc209e3b",
+    "original_benchmark_sha256": "d60ead4dd695dabd477ca17471750f00293cd089256b0b37df361864fcaa128f"
+  },
+  "upstream": {
+    "revision": "6cbbe636573ad711ebb0e45e9b0987308aaadcce",
+    "record": "upstream.json.gz",
+    "sha256": "e65d020f28f2a8895946fc304a529e94857471d1ba1a5d95a494057518dbc531",
+    "original_benchmark_sha256": "a51fdb9995fae27d7be832976167f5913442d1cedc23418febbbf98b99879715"
+  },
+  "terminal160": {
+    "revision": "94655decadd5ec2cf67b190127d275d88612047b",
+    "record": "terminal160.json.gz",
+    "sha256": "1aa792156cd9925dccc0c48df4929d4d59f3692a410f2ee684efcbfab869b37f",
+    "original_benchmark_sha256": "0139ac571c4ee316e9c695418a344a16ef76ee6c17b21e6ce5223437a9a481cc"
+  },
+  "full224": {
+    "revision": "9d307c645d41bb29d7235b50b2952e2687fc7db4",
+    "record": "full224.json.gz",
+    "sha256": "e47c75c9196b528828bc4e4467e7d05bb91ed6354096235bb825f321a453fb4c",
+    "original_benchmark_sha256": "0c6aa1fc961fc90c138d71bf2a0655ec7a9b1f3c62a2327c4d3e697f14d28327"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "upstream": {
+    "revision": "6cbbe636573ad711ebb0e45e9b0987308aaadcce",
+    "synthesis_text": "Get the trust fund to the bank early.",
+    "asr": "Get the trust fund to the bank early.",
+    "frames": 65280,
+    "sample_rate": 24000,
+    "chunks": 1,
+    "sha256": "caff5f4badf91ab9f3a8d60eff487d690aad5ee5d4291b1319b9b402b3d470f0"
+  },
+  "full224": {
+    "revision": "9d307c645d41bb29d7235b50b2952e2687fc7db4",
+    "synthesis_text": "Get the trust fund to the bank early.",
+    "asr": "Get the trust fund to the bank early.",
+    "frames": 65280,
+    "sample_rate": 24000,
+    "chunks": 1,
+    "sha256": "da9ba71859cbb1f1041520ed4a4b8c05ecd17e1557ccbaabdb4d2e33a10c6d43"
+  }
+}

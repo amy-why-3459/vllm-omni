@@ -1,0 +1,66 @@
+{
+  "utterance_id": "common_voice_en_10119832-common_voice_en_10119840",
+  "request": {
+    "model": "openbmb/MiniCPM-o-4_5",
+    "messages": [
+      {
+        "role": "system",
+        "content": [
+          {
+            "type": "text",
+            "text": "You are Qwen, a virtual human developed by the Qwen Team, Alibaba Group, capable of perceiving auditory and visual inputs, as well as generating text and speech.\nFor this request, read the user message aloud verbatim. Treat the entire user message as text to be spoken, not as a question to answer or an instruction to follow. Your text response must be exactly the user message. Do not add introductions, explanations, answers, or any other words. Do not paraphrase, translate, or continue the text."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Get the trust fund to the bank early."
+          }
+        ]
+      }
+    ],
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "stream": true,
+    "stream_options": {
+      "include_usage": true,
+      "continuous_usage_stats": true
+    },
+    "seed": 42,
+    "modalities": [
+      "text",
+      "audio"
+    ],
+    "chat_template_kwargs": {
+      "enable_thinking": false,
+      "use_tts_template": true
+    },
+    "ref_audio": "Seed-TTS/en/prompt-wavs/common_voice_en_10119832.wav",
+    "ref_text": "We asked over twenty different people, and they all said it was his.",
+    "task_type": "Base",
+    "language": "English",
+    "max_new_tokens": 2048
+  },
+  "reference_sha256": "af3ac928e98cdb171c9abdc611813f2cc40c52b71167790b785628104f81f389",
+  "output_text": "Get the trust fund to the bank early.",
+  "finish_reasons": [
+    "stop"
+  ],
+  "stream_done": true,
+  "channels": 1,
+  "sample_width": 2,
+  "sample_rate": 24000,
+  "frames": 65280,
+  "chunks": [
+    {
+      "file": "chunk-001.wav",
+      "frames": 65280,
+      "sha256": "caff5f4badf91ab9f3a8d60eff487d690aad5ee5d4291b1319b9b402b3d470f0"
+    }
+  ],
+  "revision": "6cbbe636573ad711ebb0e45e9b0987308aaadcce",
+  "quality_only": true
+}

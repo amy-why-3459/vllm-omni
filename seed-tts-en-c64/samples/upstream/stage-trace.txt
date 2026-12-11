@@ -1,0 +1,1 @@
+req=chatcmpl-9345535344fbe2e4-b9ca10f5 total=2.53s preprocess=0.00s engine=2.53s stages=[0:0.02s,1:0.35s,2:2.13s] transfers=[0->1=0.00ms,1->2=0.00ms]
