@@ -1,0 +1,56 @@
+{
+  "baseline": {
+    "completed": 120,
+    "duration": 209.02543945796788,
+    "request_throughput": 0.5740928009106295,
+    "total_audio_duration_s": 539.08,
+    "mean_duplex_client_ttfp_ms": 540.791,
+    "p99_duplex_client_ttfp_ms": 992.332,
+    "mean_duplex_client_rtf": 0.930409,
+    "mean_duplex_busy_rtf": 2.862942,
+    "num_duplex_busy_rtf_samples": 120,
+    "commit": "0633fd15417e65e561c63f9ab12cc2706bb0ab18",
+    "model": "openbmb/MiniCPM-o-4_5@fb09628e98b1f55d8d5b863e0eccfcdd11bff499",
+    "judge": "Qwen/Qwen2.5-VL-7B-Instruct@cc594898137f460bfe9f0759e9844b3ce807cfb5",
+    "voiced": 120,
+    "correct": 101,
+    "peak_concurrency": 32,
+    "peak_gpu_mib": 95125,
+    "ipc_setup": false,
+    "window_release_timeouts": 0,
+    "transport_microbench": {
+      "mode": "baseline",
+      "batches": 120,
+      "bytes": 559349760,
+      "wall_s": 0.469105776399374,
+      "ms_per_batch": 3.909214803328117
+    }
+  },
+  "candidate": {
+    "completed": 120,
+    "duration": 209.55467333830893,
+    "request_throughput": 0.5726429198086639,
+    "total_audio_duration_s": 540.56,
+    "mean_duplex_client_ttfp_ms": 523.817,
+    "p99_duplex_client_ttfp_ms": 979.303,
+    "mean_duplex_client_rtf": 0.938742,
+    "mean_duplex_busy_rtf": 2.545304,
+    "num_duplex_busy_rtf_samples": 120,
+    "commit": "d3a8e6653824f1a4912f9eb5040763c471564e75",
+    "model": "openbmb/MiniCPM-o-4_5@fb09628e98b1f55d8d5b863e0eccfcdd11bff499",
+    "judge": "Qwen/Qwen2.5-VL-7B-Instruct@cc594898137f460bfe9f0759e9844b3ce807cfb5",
+    "voiced": 120,
+    "correct": 101,
+    "peak_concurrency": 32,
+    "peak_gpu_mib": 95163,
+    "ipc_setup": true,
+    "window_release_timeouts": 0,
+    "transport_microbench": {
+      "mode": "candidate",
+      "batches": 120,
+      "bytes": 559349760,
+      "wall_s": 0.04789035581052303,
+      "ms_per_batch": 0.3990862984210253
+    }
+  }
+}
