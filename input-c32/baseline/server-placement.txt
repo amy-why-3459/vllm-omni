@@ -1,0 +1,5 @@
+(APIServer pid=4162690) INFO 12-13 02:12:11 [stage_init_utils.py:1036] [stage_init] Stage 2: 2 replicas, devices_per_replica=1, devices split: ['0', '0']
+(StageEngineCoreProc_stage0_replica0 pid=4181043) INFO 12-13 02:14:01 [encoder_instance.py:237] MiniCPM-o encoder using CUDA IPC for embedding batches
+(StageEngineCoreProc_stage0_replica0 pid=4181043) INFO 12-13 02:14:01 [encoder_instance.py:240] MiniCPM-o EC consumer pid=4181043 connected to encoder producer pid=4183430 GPU=c2bead55-8621-7076-336f-43e4722b6a57
+(APIServer pid=4162690) INFO 12-13 02:16:56 [stage_engine_core_client.py:261] [StageEngineCoreClient] stage-2 [rep-0] EngineCore running
+(APIServer pid=4162690) INFO 12-13 02:18:09 [stage_engine_core_client.py:261] [StageEngineCoreClient] stage-2 [rep-1] EngineCore running
