@@ -1,0 +1,132 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_cfm_graph_bucketing.py b/tests/model_executor/models/minicpmo_4_5/test_cfm_graph_bucketing.py
+index 9947180279..e7032eebb2 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_cfm_graph_bucketing.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_cfm_graph_bucketing.py
+@@ -293,14 +293,22 @@ def test_precapture_covers_final_chunk_without_displacing_steady_graphs(monkeypa
+     )
+     monkeypatch.setattr(graph_module, "_memory_snapshot", lambda device: None)
+     count = WholeEulerCFMGraphWrapper.precapture(
+-        wrapper, offsets=range(300, 401), steady=400, channels=4, spk_dim=4, tail_frames=6
++        wrapper,
++        offsets=range(300, 401),
++        steady=400,
++        channels=4,
++        spk_dim=4,
++        keep=(300, 100),
++        setup_batch_limit=4,
++        tail_frames=6,
+     )
+     assert captured[:15] == [(b, 50, o) for b in [16, 8, 4, 2, 1] for o in [400, 350, 300]]
+-    assert count == min(max_graphs, 30)
++    assert count == min(max_graphs, 32)
+     assert wrapper.query_widths == (50,)
+     if max_graphs == 32:
+         assert (1, 100, 350) in captured
+-        assert captured[15:] == [(b, 100, o) for b in [16, 8, 4, 2, 1] for o in [400, 350, 300]]
++        assert captured[15:30] == [(b, 100, o) for b in [16, 8, 4, 2, 1] for o in [400, 350, 300]]
++        assert captured[30:] == [(2, 300, 0), (4, 300, 0)]
+ 
+ 
+ @pytest.mark.parametrize("width,valid", [(0, 0), (3, 2), (8, 8)])
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_code2wav_batching.py b/tests/model_executor/models/minicpmo_4_5/test_code2wav_batching.py
+index a0a87a6090..eee40dfc33 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_code2wav_batching.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_code2wav_batching.py
+@@ -81,7 +81,8 @@ def test_npu_clone_oom_allows_lazy_whole_euler_capture():
+     x = Mock()
+     x.clone.side_effect = torch.OutOfMemoryError("clone")
+ 
+-    def capture(features):
++    def capture(features, *, setup_batch_limit):
++        assert setup_batch_limit == 4
+         return WholeEulerCFMGraphWrapper._record(
+             graph, (), SimpleNamespace(x=x), None, None, graph_batch=1, where="prompt"
+         )
+@@ -94,7 +95,9 @@ def test_npu_clone_oom_allows_lazy_whole_euler_capture():
+         precapture_flow_encoder=Mock(return_value=0),
+         precapture_chunk_encoder=lambda features: 0,
+     )
+-    model = SimpleNamespace(backend=backend, _normalized_default_prompt=lambda: (None, "prompt"))
++    model = SimpleNamespace(
++        backend=backend, _normalized_default_prompt=lambda: (None, "prompt"), _ref_setup_batch_size=4
++    )
+     MiniCPMO45Code2Wav._precapture_default_prompt(model)
+     x.clone.assert_called_once()
+     backend.precapture_flow_encoder.assert_called_once()
+@@ -112,11 +115,13 @@ def test_encoder_precapture_failure_is_not_reported_as_lazy_fallback():
+         _chunk_encoder_graph=graph,
+         precapture_hift=lambda: 0,
+         prepare_prompt=lambda *args: object(),
+-        precapture_whole_euler=lambda features: 0,
++        precapture_whole_euler=lambda features, *, setup_batch_limit: 0,
+         precapture_flow_encoder=lambda features: 0,
+         precapture_chunk_encoder=fail,
+     )
+-    model = SimpleNamespace(backend=backend, _normalized_default_prompt=lambda: (None, "prompt"))
++    model = SimpleNamespace(
++        backend=backend, _normalized_default_prompt=lambda: (None, "prompt"), _ref_setup_batch_size=4
++    )
+     with pytest.raises(RuntimeError, match="encoder capture failed"):
+         MiniCPMO45Code2Wav._precapture_default_prompt(model)
+ 
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py
+index 289ff21290..7117c8044a 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py
+@@ -2469,6 +2469,7 @@ class WholeEulerCFMGraphWrapper:
+         channels: int,
+         spk_dim: int,
+         max_graph_bytes: int = 1 << 30,
++        setup_batch_limit: int = 1,
+         keep: tuple[int, int] | None = None,
+         tail_frames: int = 0,
+     ) -> int:
+@@ -2491,6 +2492,12 @@ class WholeEulerCFMGraphWrapper:
+             keys.extend(
+                 (b, w, o) for b in sorted(self._graph_batches(), reverse=True) for w in tail_widths for o in grid
+             )
++        if setup_batch_limit > 1 and keep is not None:
++            prompt_width = _capture_query_width(keep[0], widths)
++            for batch in self._graph_batches():
++                key = (batch, prompt_width, 0)
++                if 1 < batch <= setup_batch_limit and key not in keys:
++                    keys.append(key)
+         room = self.max_graphs - (len(self._cache) + len(self._slot_graphs))
+         if len(keys) > room:
+             logger.warning(
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+index f56ab7b259..fd743d6175 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+@@ -2467,7 +2467,7 @@ class BatchedToken2Wav(nn.Module):
+ 
+     @torch.inference_mode()
+     @_cfm_matmul_tf32
+-    def precapture_whole_euler(self, features: PromptFeatures) -> int:
++    def precapture_whole_euler(self, features: PromptFeatures, *, setup_batch_limit: int = 1) -> int:
+         """Capture the Whole-Euler graphs of every cache length this prompt's streams pass through.
+ 
+         Runs in ``_decode_cfm``'s precision (``_cfm_matmul_tf32``, ``_autocast``):
+@@ -2485,6 +2485,9 @@ class BatchedToken2Wav(nn.Module):
+                 channels=int(features.mels.shape[2]),
+                 spk_dim=int(self.flow.spk_embed_affine_layer.out_features),
+                 keep=(prompt_len, _CACHE_TRIM_SUFFIX),
++                setup_batch_limit=setup_batch_limit
++                if wrapper.device.type == "cuda" and torch.version.hip is None
++                else 1,
+                 tail_frames=(self._pre_lookahead_len() or 0) * int(getattr(self.flow, "token_mel_ratio", 2)),
+             )
+ 
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+index 75a4ba6235..6390e6884d 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+@@ -2237,6 +2237,7 @@ class MiniCPMO45Code2Wav(nn.Module):
+         except Exception:
+             logger.warning("MiniCPM-o Code2Wav: default prompt failed; graphs capture lazily", exc_info=True)
+             return
+-        if precapture("Whole-Euler", partial(backend.precapture_whole_euler, features)):
++        warm_cfm = partial(backend.precapture_whole_euler, features, setup_batch_limit=self._ref_setup_batch_size)
++        if precapture("Whole-Euler", warm_cfm):
+             precapture("flow encoder", partial(backend.precapture_flow_encoder, features))
+         precapture("chunk encoder", partial(backend.precapture_chunk_encoder, features))

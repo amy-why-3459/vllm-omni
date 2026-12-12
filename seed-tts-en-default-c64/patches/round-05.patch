@@ -1,0 +1,13 @@
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 84ebbc4cc1..d4c9dd665d 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -247,7 +247,7 @@ platforms:
+         max_num_seqs: 64
+         additional_config:
+           generation_min_batch_size: auto
+-          generation_max_wait_ms: 25
++          generation_max_wait_ms: 12
+           # Only stateless reference-audio requests are eligible. Sessions keep their worker.
+           replica_routing_policy: reference
+ 

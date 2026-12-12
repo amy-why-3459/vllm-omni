@@ -1,0 +1,111 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_state.py b/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_state.py
+index d16b7d961c2..8535b429742 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_state.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_state.py
+@@ -640,3 +640,29 @@ def test_model_binding_declines_unsupported_sampling_without_rng(params):
+     assert result is None
+     assert not hasattr(model, "_cuda_kstep_workspaces")
+     assert torch.equal(generator.get_state(), before)
++
++
++@pytest.mark.skipif(not torch.cuda.is_available() or torch.version.hip is not None, reason="requires NVIDIA CUDA")
++def test_cuda_advance_matches_eager_across_frames():
++    pytest.importorskip("triton")
++    eos = VOCAB_SIZE - 1
++    rows, frames = 6, 4
++    device = torch.device("cuda")
++    eager = TalkerCudaKStepState.allocate(rows, frames, device)
++    eager.history.copy_(torch.arange(rows * HISTORY_WINDOW, device=device).view_as(eager.history))
++    eager.steps.copy_(torch.arange(rows, device=device))
++    eager.last_tokens.copy_(eager.history[:, -1])
++    eager.max_tokens.fill_(32)
++    eager.max_tokens[1] = 2
++    eager.finished[-1] = True
++    eager.stop_mask[2, 13] = True
++    fused = TalkerCudaKStepState.allocate(rows, frames, device)
++    fused.restore(eager.snapshot())
++    assert fused.warmup_native_prelude(eos)
++    for frame in range(frames):
++        tokens = torch.tensor([4 + frame, 7, 12 + frame, eos if frame == 2 else 2, 0, 1], device=device)
++        expected = eager.advance(tokens, frame, eos)
++        actual = fused.advance(tokens, frame, eos)
++        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
++    for field in ("tokens", "finished", "history", "steps", "emits", "stops", "last_tokens"):
++        torch.testing.assert_close(getattr(fused, field), getattr(eager, field), rtol=0, atol=0)
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py b/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py
+index eec9ac2a0ac..e292eb9c029 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py
+@@ -135,6 +135,41 @@ try:  # Triton is NPU-only; other backends keep the eager prologue.
+         scores = scores / tl.where(temperature == 0, 1.0, temperature)
+         tl.store(out_ptr + row * vocab + offsets, scores, valid)
+ 
++    @triton.jit
++    def _advance_codec_frame(
++        sampled,
++        history,
++        steps,
++        finished,
++        last,
++        limits,
++        stop_mask,
++        row_ids,
++        tokens,
++        emits,
++        stops,
++        eos_id: tl.constexpr,
++        vocab: tl.constexpr,
++        window: tl.constexpr,
++    ):
++        row = tl.program_id(0)
++        token = tl.load(sampled + row)
++        step = tl.load(steps + row)
++        done = tl.load(finished + row)
++        stop_row = tl.load(row_ids + row)
++        stop = (token == eos_id) | tl.load(stop_mask + stop_row * vocab + token) | (step + 1 >= tl.load(limits + row))
++        emit = ~(done | stop)
++        idx = tl.arange(0, window)
++        following = tl.load(history + row * window + idx + 1, idx < window - 1, other=0)
++        shifted = tl.where(idx == window - 1, token, following)
++        tl.store(history + row * window + idx, shifted, emit)
++        tl.store(tokens + row, token)
++        tl.store(emits + row, emit)
++        tl.store(stops + row, done | stop)
++        tl.store(steps + row, step + 1, ~done)
++        tl.store(finished + row, done | stop)
++        tl.store(last + row, token, emit)
++
+     @triton.jit
+     def _topk_topp_mask_kernel(
+         vals_ptr,
+@@ -554,6 +589,30 @@ class TalkerCudaKStepState:
+         return self.advance(torch.cat(sampled), frame, eos_token_id)
+ 
+     def advance(self, sampled: torch.Tensor, frame: int, eos_token_id: int) -> torch.Tensor:
++        if (
++            self._native_prelude_eos == eos_token_id
++            and sampled.is_cuda
++            and torch.version.hip is None
++            and sampled.is_contiguous()
++        ):
++            _advance_codec_frame[(sampled.numel(),)](
++                sampled,
++                self.history,
++                self.steps,
++                self.finished,
++                self.last_tokens,
++                self.max_tokens,
++                self.stop_mask,
++                self.row_ids,
++                self.tokens[frame],
++                self.emits[frame],
++                self.stops[frame],
++                eos_id=eos_token_id,
++                vocab=VOCAB_SIZE,
++                window=HISTORY_WINDOW,
++                num_warps=1,
++            )
++            return self.last_tokens
+         was_finished = self.finished.clone()
+         next_step = self.steps + 1
+         stop = (sampled == eos_token_id) | self.stop_mask[self.row_ids, sampled] | (next_step >= self.max_tokens)

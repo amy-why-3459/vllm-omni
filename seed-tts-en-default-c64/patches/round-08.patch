@@ -1,0 +1,89 @@
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index d4c9dd665d..a26cac61c2 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -184,6 +184,7 @@ platforms:
+           token2wav_s3_cuda_graph: true
+           ref_setup_batch_size: 4
+           token2wav_float16: true
++          hift_cuda_fp16_convolutions: true
+           token2wav_runtime_prompt_cache_size: 16
+           # BatchedToken2Wav owns its caches; omit unused upstream chunk buffers
+           # before device placement, saving about 1.04 GiB per FP16 replica.
+diff --git a/vllm_omni/model_executor/models/cosyvoice3/code2wav_core/hifigan.py b/vllm_omni/model_executor/models/cosyvoice3/code2wav_core/hifigan.py
+index 3c7fbafa54..32cf2ef1c2 100644
+--- a/vllm_omni/model_executor/models/cosyvoice3/code2wav_core/hifigan.py
++++ b/vllm_omni/model_executor/models/cosyvoice3/code2wav_core/hifigan.py
+@@ -595,6 +595,7 @@ class HiFTGenerator(nn.Module):
+         self.istft_params = istft_params
+         self.lrelu_slope = lrelu_slope
+         self.audio_limit = audio_limit
++        self.cuda_fp16_convolutions = False
+ 
+         self.num_kernels = len(resblock_kernel_sizes)
+         self.num_upsamples = len(upsample_rates)
+@@ -667,6 +668,21 @@ class HiFTGenerator(nn.Module):
+         )
+         self.f0_predictor = f0_predictor
+ 
++    def enable_cuda_fp16_convolutions(self) -> None:
++        """Convert decoder convolution weights once, before graph capture."""
++        for block in (
++            self.conv_pre,
++            self.ups,
++            self.source_downs,
++            self.source_resblocks,
++            self.resblocks,
++            self.conv_post,
++        ):
++            for layer in block.modules():
++                if isinstance(layer, (nn.Conv1d, nn.ConvTranspose1d)):
++                    layer.half()
++        self.cuda_fp16_convolutions = True
++
+     def enable_parallel_cuda_resblocks(self, device: torch.device) -> None:
+         """Create side streams before capturing MiniCPM's inference graphs."""
+         self._resblock_streams = tuple(torch.cuda.Stream(device=device) for _ in range(self.num_kernels - 1))
+@@ -861,6 +877,16 @@ class HiFTGenerator(nn.Module):
+         s_stft_real, s_stft_imag = self._stft(s.squeeze(1))
+         s_stft = torch.cat([s_stft_real, s_stft_imag], dim=1)
+ 
++        if self.cuda_fp16_convolutions and x.is_cuda and not self.training:
++            with torch.autocast("cuda", dtype=torch.float16):
++                x = self._decode_convolutions(x, s_stft)
++            x = x.float()
++        else:
++            x = self._decode_convolutions(x, s_stft)
++        split = self.istft_params["n_fft"] // 2 + 1
++        return torch.exp(x[:, :split]), torch.sin(x[:, split:])
++
++    def _decode_convolutions(self, x: torch.Tensor, s_stft: torch.Tensor) -> torch.Tensor:
+         streams = getattr(self, "_resblock_streams", ()) if x.is_cuda and x.shape[0] <= 8 and not self.training else ()
+         x = self.conv_pre(x)
+         for i in range(self.num_upsamples):
+@@ -887,10 +913,7 @@ class HiFTGenerator(nn.Module):
+             x = xs / self.num_kernels
+ 
+         x = F.leaky_relu(x)
+-        x = self.conv_post(x)
+-        magnitude = torch.exp(x[:, : self.istft_params["n_fft"] // 2 + 1, :])
+-        phase = torch.sin(x[:, self.istft_params["n_fft"] // 2 + 1 :, :])  # actually, sin is redundancy
+-        return magnitude, phase
++        return self.conv_post(x)
+ 
+     def _finalize_decode(self, magnitude, phase):
+         x = self._istft(magnitude, phase)
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+index 6390e6884d..3565f61abd 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+@@ -2051,6 +2051,9 @@ class MiniCPMO45Code2Wav(nn.Module):
+                 self._setup_cache_size,
+                 os.getenv("VLLM_OMNI_REPLICA_ID", "0"),
+             )
++        if current_omni_platform.is_cuda() and read_bool_flag(extra, "hift_cuda_fp16_convolutions", False):
++            token2wav.hift.enable_cuda_fp16_convolutions()
++            logger.info("MiniCPM-o HiFT CUDA convolutions use FP16 with FP32 excitation and spectral synthesis")
+         self.backend = BatchedToken2Wav(
+             token2wav,
+             trt_stepper=trt_stepper,

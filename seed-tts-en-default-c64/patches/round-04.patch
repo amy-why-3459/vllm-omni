@@ -1,0 +1,13 @@
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 84ebbc4cc1..d8cbc163a5 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -239,7 +239,7 @@ platforms:
+           stop_token_ids: [1]
+         additional_config:
+           ar_prefill_admission_min_batch: 4
+-          ar_prefill_admission_max_wait_ms: 100
++          ar_prefill_admission_max_wait_ms: 32
+       - stage_id: 2
+         num_replicas: 2
+         devices: "0,0"
