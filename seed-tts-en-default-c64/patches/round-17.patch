@@ -1,0 +1,205 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_cuda_graph_wrapper.py b/tests/model_executor/models/minicpmo_4_5/test_cuda_graph_wrapper.py
+index 07b0f4e7c8..583c04a686 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_cuda_graph_wrapper.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_cuda_graph_wrapper.py
+@@ -3128,6 +3128,33 @@ def test_parallel_hift_resblocks_replay_in_original_sum_order():
+             torch.testing.assert_close(result, reference(), rtol=0, atol=0)
+ 
+ 
++@pytest.mark.skipif(
++    not torch.cuda.is_available() or torch.version.hip is not None, reason="CUDA channels-last convolution"
++)
++def test_hift_channels_last_resblock_replays_dense_waveform():
++    torch.manual_seed(7)
++    model = _small_hift()
++    model.remove_weight_norm()
++    model.enable_cuda_fp16_convolutions()
++    block = model.source_resblocks[0]
++    channels = block.convs1[0].in_channels
++    x = torch.randn(3, channels, 57, device="cuda", dtype=torch.float16)
++    with torch.inference_mode():
++        expected = [block(x * factor) for factor in (1, -0.25)]
++        keys = set(block.state_dict())
++        model.enable_cuda_fp16_convolutions(channels_last_resblocks=True)
++        assert set(block.state_dict()) == keys and block.cuda_channels_last
++        torch.testing.assert_close(block(x), expected[0], rtol=2e-3, atol=2e-3)
++        graph = torch.cuda.CUDAGraph()
++        with torch.cuda.graph(graph):
++            waveform = block(x)
++        x.mul_(-0.25)
++        graph.replay()
++        assert waveform.transpose(1, 2).is_contiguous()
++        assert block.convs1[0].weight.stride(1) == 1
++        torch.testing.assert_close(waveform, expected[1], rtol=2e-3, atol=2e-3)
++
++
+ def _fp16_whole_euler_options(monkeypatch, **overrides):
+     pool = torch.cuda.graph_pool_handle()
+     monkeypatch.setattr(current_platform, "get_global_graph_pool", lambda: pool)
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 84c6cbbf02..b533d1feda 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -187,6 +187,7 @@ platforms:
+           ref_setup_batch_size: 4
+           token2wav_float16: true
+           hift_cuda_fp16_convolutions: true
++          hift_cuda_channels_last_resblocks: true
+           token2wav_runtime_prompt_cache_size: 16
+           # BatchedToken2Wav owns its caches; omit unused upstream chunk buffers
+           # before device placement, saving about 1.04 GiB per FP16 replica.
+diff --git a/vllm_omni/model_executor/models/common/snake_activation.py b/vllm_omni/model_executor/models/common/snake_activation.py
+index 8556882ff7..0908d39b6a 100644
+--- a/vllm_omni/model_executor/models/common/snake_activation.py
++++ b/vllm_omni/model_executor/models/common/snake_activation.py
+@@ -54,21 +54,27 @@ class SnakeBeta(nn.Module):
+             stride_c,
+             t_len,
+             block_t: tl.constexpr,
++            packed_channels: tl.constexpr = 0,
+         ):
+             """Fused SnakeBeta using precomputed exp(α) and 1/(exp(β)+ε)."""
+-            bid = tl.program_id(0)
+-            cid = tl.program_id(1)
+-            t_off = tl.program_id(2) * block_t + tl.arange(0, block_t)
+-            mask = t_off < t_len
+-
+-            x = tl.load(x_ptr + bid * stride_b + cid * stride_c + t_off, mask=mask, other=0.0)
++            if packed_channels:
++                offset = tl.program_id(0) * block_t + tl.arange(0, block_t)
++                mask = offset < t_len
++                cid = offset % packed_channels
++            else:
++                bid = tl.program_id(0)
++                cid = tl.program_id(1)
++                t_off = tl.program_id(2) * block_t + tl.arange(0, block_t)
++                mask = t_off < t_len
++                offset = bid * stride_b + cid * stride_c + t_off
++            x = tl.load(x_ptr + offset, mask=mask, other=0.0)
+             ea = tl.load(exp_alpha_ptr + cid)
+             ib = tl.load(inv_beta_ptr + cid)
+             x_float = x.to(tl.float32)
+             sin_val = tl.sin(x_float * ea)
+             result = x + (ib * sin_val * sin_val).to(x.dtype)
+ 
+-            tl.store(out_ptr + bid * stride_b + cid * stride_c + t_off, result, mask=mask)
++            tl.store(out_ptr + offset, result, mask=mask)
+ 
+         SnakeBeta._triton_kernel = _kernel
+         return True
+@@ -77,6 +83,7 @@ class SnakeBeta(nn.Module):
+         super().__init__()
+         self.in_features = in_features
+         self.alpha_logscale = alpha_logscale
++        self.preserve_channels_last = False
+ 
+         if alpha_logscale:
+             self.alpha = Parameter(torch.zeros(in_features) * alpha)
+@@ -129,8 +136,14 @@ class SnakeBeta(nn.Module):
+         if not self._cached:
+             self.precompute_exp_cache()
+ 
+-        x = x.contiguous()
+         B, C, T = x.shape
++        if self.preserve_channels_last and not x.is_contiguous() and x.transpose(1, 2).is_contiguous():
++            out = torch.empty_like(x)
++            self._triton_kernel[(triton.cdiv(x.numel(), 256),)](
++                x, self._exp_alpha, self._inv_beta, out, x.stride(0), 1, x.numel(), 256, packed_channels=C
++            )
++            return out
++        x = x.contiguous()
+         out = torch.empty_like(x)
+         block_t = min(triton.next_power_of_2(T), self._TRITON_MAX_BLOCK_T)
+         self._triton_kernel[(B, C, triton.cdiv(T, block_t))](
+diff --git a/vllm_omni/model_executor/models/cosyvoice3/code2wav_core/hifigan.py b/vllm_omni/model_executor/models/cosyvoice3/code2wav_core/hifigan.py
+index 32cf2ef1c2..2d25cfda21 100644
+--- a/vllm_omni/model_executor/models/cosyvoice3/code2wav_core/hifigan.py
++++ b/vllm_omni/model_executor/models/cosyvoice3/code2wav_core/hifigan.py
+@@ -95,6 +95,7 @@ class ResBlock(torch.nn.Module):
+     ):
+         super().__init__()
+         self.causal = causal
++        self.cuda_channels_last = False
+         self.convs1 = nn.ModuleList()
+         self.convs2 = nn.ModuleList()
+ 
+@@ -126,6 +127,14 @@ class ResBlock(torch.nn.Module):
+         self.activations2 = nn.ModuleList([Snake(channels, alpha_logscale=False) for _ in range(len(self.convs2))])
+ 
+     def forward(self, x: torch.Tensor) -> torch.Tensor:
++        if self.cuda_channels_last and x.is_cuda and not self.training:
++            x = x.transpose(1, 2).contiguous().transpose(1, 2)
++            for activation1, conv1, activation2, conv2 in zip(
++                self.activations1, self.convs1, self.activations2, self.convs2, strict=True
++            ):
++                branch = self._channels_last_conv(activation1(x), conv1)
++                x = self._channels_last_conv(activation2(branch), conv2) + x
++            return x
+         for idx in range(len(self.convs1)):
+             xt = self.activations1[idx](x)
+             xt = self.convs1[idx](xt)
+@@ -134,6 +143,19 @@ class ResBlock(torch.nn.Module):
+             x = xt + x
+         return x
+ 
++    @staticmethod
++    def _channels_last_conv(x: torch.Tensor, layer: nn.Conv1d) -> torch.Tensor:
++        # A singleton height exposes cuDNN's channels-last kernels for this temporal convolution.
++        return F.conv2d(
++            x.unsqueeze(2),
++            layer.weight.unsqueeze(2),
++            layer.bias,
++            (1, layer.stride[0]),
++            (0, layer.padding[0]),
++            (1, layer.dilation[0]),
++            layer.groups,
++        ).squeeze(2)
++
+     def remove_weight_norm(self) -> int:
+         """Fold this block's conv weight norms; returns the folded count."""
+         folded = 0
+@@ -668,7 +690,7 @@ class HiFTGenerator(nn.Module):
+         )
+         self.f0_predictor = f0_predictor
+ 
+-    def enable_cuda_fp16_convolutions(self) -> None:
++    def enable_cuda_fp16_convolutions(self, *, channels_last_resblocks: bool = False) -> None:
+         """Convert decoder convolution weights once, before graph capture."""
+         for block in (
+             self.conv_pre,
+@@ -682,6 +704,20 @@ class HiFTGenerator(nn.Module):
+                 if isinstance(layer, (nn.Conv1d, nn.ConvTranspose1d)):
+                     layer.half()
+         self.cuda_fp16_convolutions = True
++        if channels_last_resblocks:
++            for block in (*self.source_resblocks, *self.resblocks):
++                layers = (*block.convs1, *block.convs2)
++                if block.causal or not all(
++                    type(layer) is nn.Conv1d and isinstance(layer.weight, nn.Parameter) for layer in layers
++                ):
++                    continue
++                with torch.no_grad():
++                    for layer in layers:
++                        weight = layer.weight
++                        weight.set_(weight.transpose(1, 2).contiguous().transpose(1, 2))
++                for activation in (*block.activations1, *block.activations2):
++                    activation.preserve_channels_last = True
++                block.cuda_channels_last = True
+ 
+     def enable_parallel_cuda_resblocks(self, device: torch.device) -> None:
+         """Create side streams before capturing MiniCPM's inference graphs."""
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+index 902fd2c665..2505e15d08 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+@@ -2053,7 +2053,9 @@ class MiniCPMO45Code2Wav(nn.Module):
+                 os.getenv("VLLM_OMNI_REPLICA_ID", "0"),
+             )
+         if current_omni_platform.is_cuda() and read_bool_flag(extra, "hift_cuda_fp16_convolutions", False):
+-            token2wav.hift.enable_cuda_fp16_convolutions()
++            token2wav.hift.enable_cuda_fp16_convolutions(
++                channels_last_resblocks=read_bool_flag(extra, "hift_cuda_channels_last_resblocks", False)
++            )
+             logger.info("MiniCPM-o HiFT CUDA convolutions use FP16 with FP32 excitation and spectral synthesis")
+         self.backend = BatchedToken2Wav(
+             token2wav,
