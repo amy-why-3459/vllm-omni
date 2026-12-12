@@ -1,0 +1,196 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_cuda_graph_wrapper.py b/tests/model_executor/models/minicpmo_4_5/test_cuda_graph_wrapper.py
+index 583c04a686..b18b7659f1 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_cuda_graph_wrapper.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_cuda_graph_wrapper.py
+@@ -943,6 +943,7 @@ def _eager_solve_euler(
+     *,
+     n_timesteps: int = 10,
+     inference_cfg_rate: float = 0.7,
++    first_step_guidance: bool = False,
+     mel_frames: int | None = None,
+     pad_frames: int = 0,
+ ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+@@ -999,6 +1000,8 @@ def _eager_solve_euler(
+ 
+         conditional, unconditional = est.split(batch_size, dim=0)
+         velocity = (1.0 + inference_cfg_rate) * conditional - inference_cfg_rate * unconditional
++        if first_step_guidance and step > 0:
++            velocity = conditional
+         cur_x = cur_x + dt * velocity
+         if pad_frames > 0:
+             cur_x[..., mel_frames:] = 0.0
+@@ -3273,3 +3276,42 @@ def test_short_group_overlaps_full_groups_without_reordering(monkeypatch, rows):
+         torch.testing.assert_close(*snapshots, rtol=0, atol=0)
+     assert parallel._stats["peak_secondary_streams"] == rows // 4
+     assert all(key[1] == 4 for peer in parallel._companions for key in peer._cache)
++
++
++@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required for graph capture")
++def test_conditional_euler_rows_match_dense_guidance_across_chunks(monkeypatch, with_ieee_cudnn_fp32):
++    pool = torch.cuda.graph_pool_handle()
++    monkeypatch.setattr(current_platform, "get_global_graph_pool", lambda: pool)
++    estimator = _tiny_upstream_dit()
++    sizes = []
++
++    def body(model, inputs, *args, **kwargs):
++        sizes.append(inputs.shape[0])
++        return BatchedToken2Wav._blocks_forward_chunk_ragged(model, inputs, *args, **kwargs)
++
++    wrapper = WholeEulerCFMGraphWrapper(
++        estimator=estimator, n_timesteps=3, first_step_guidance=True, ragged_body=body, micro_batch_size=2
++    )
++    batch_size = 2
++    graph_cnn = graph_att = eager_cnn = eager_att = None
++    for _ in range(2):
++        packet = _whole_euler_chunk(batch_size, 8)
++        audio, graph_cnn, graph_att = wrapper.replay(**packet, cnn_cache=graph_cnn, att_cache=graph_att)
++        expected, eager_cnn, eager_att = _eager_solve_euler(
++            estimator,
++            **packet,
++            cnn_cache=eager_cnn,
++            att_cache=eager_att,
++            attn_mask=None,
++            timeline=wrapper.timeline,
++            n_timesteps=3,
++            first_step_guidance=True,
++        )
++        torch.testing.assert_close(audio, expected, rtol=1e-4, atol=1e-5)
++        torch.testing.assert_close(graph_cnn[:, :, :batch_size], eager_cnn[:, :, :batch_size], rtol=1e-4, atol=1e-5)
++        torch.testing.assert_close(
++            graph_att[:, :, :, :batch_size], eager_att[:, :, :, :batch_size], rtol=1e-4, atol=1e-5
++        )
++        assert torch.count_nonzero(graph_cnn[1:, :, batch_size:]) == 0
++        assert torch.count_nonzero(graph_att[1:, :, :, batch_size:]) == 0
++    assert sizes and sizes == [4, 2, 2] * (len(sizes) // 3)
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 376a0fa55f..e17c857181 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -178,6 +178,7 @@ platforms:
+         extra:
+           # Seed-TTS tuning; retain shared connector options on every platform.
+           token2wav_n_timesteps: 3
++          cfm_first_step_guidance: true
+           hift_graph_continuation_frames: [3, 43]
+           hift_graph_capture_batch_sizes: [1, 2, 4, 8, 16]
+           token2wav_spk_cpu_reference: false
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py
+index 7117c8044a..01b585d80b 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py
+@@ -1496,6 +1496,7 @@ class WholeEulerCFMGraphWrapper:
+         *,
+         n_timesteps: int = 10,
+         inference_cfg_rate: float = 0.7,
++        first_step_guidance: bool = False,
+         att_cache_dtype: torch.dtype = torch.float32,
+         max_graphs: int = 32,
+         max_serial_batch: int | None = None,
+@@ -1531,6 +1532,7 @@ class WholeEulerCFMGraphWrapper:
+         self.modulation_fn = modulation_fn if ragged_body is not None else None
+         self.n_timesteps = int(n_timesteps)
+         self.inference_cfg_rate = float(inference_cfg_rate)
++        self.first_step_guidance = first_step_guidance
+         self.att_cache_dtype = att_cache_dtype
+         self.max_graphs = int(max_graphs)
+         # The capture widths, narrowest first (``_capture_query_width``); the widest sizes the arena.
+@@ -1661,6 +1663,30 @@ class WholeEulerCFMGraphWrapper:
+         no_cache = [None] * len(self.estimator.blocks)
+         for step in range(self.n_timesteps):
+             dt = self.dt_steps[step]
++            conditional_only = self.first_step_guidance and step > 0
++            if conditional_only and statics.lengths is not None and not slotted:
++                assert self.ragged_body is not None
++                # Later steps never consume the unconditional history. Keep
++                # its public cache planes defined for mixed eager/graph batches.
++                out_cnn_cache[step, :, batch_size:].zero_()
++                out_att_cache[step, :, :, batch_size:].zero_()
++                speakers = statics.speakers_cfg[:batch_size].unsqueeze(-1).expand(-1, -1, width)
++                inputs = torch.cat((cur_x, statics.mu_cfg[:batch_size], speakers, statics.cond_cfg[:batch_size]), dim=1)
++                kwargs = {} if statics.modulation is None else {"modulation": statics.modulation[step]}
++                estimate = self.ragged_body(
++                    self.estimator,
++                    inputs,
++                    statics.time_embeddings[step, :batch_size],
++                    statics.attn_mask[:batch_size],
++                    statics.cnn_cache[step, :, :batch_size],
++                    statics.att_cache[step, :, :, :batch_size],
++                    out_cnn_cache[step, :, :batch_size],
++                    out_att_cache[step, :, :, :batch_size],
++                    statics.lengths[:batch_size],
++                    **kwargs,
++                )
++                cur_x = cur_x + dt * estimate
++                continue
+             x_cfg = torch.cat((cur_x, cur_x), dim=0)
+             speaker_features = statics.speakers_cfg.unsqueeze(-1).expand(-1, -1, width)
+             estimator_input = torch.cat((x_cfg, statics.mu_cfg, speaker_features, statics.cond_cfg), dim=1)
+@@ -1697,7 +1723,10 @@ class WholeEulerCFMGraphWrapper:
+                 )
+                 _unpack_att_cache(packed_out, out_att_cache[step])
+ 
+-            cur_x = _euler_step(cur_x, estimate, dt, self.inference_cfg_rate, batch_size)
++            if conditional_only:
++                cur_x = cur_x + dt * estimate[:batch_size]
++            else:
++                cur_x = _euler_step(cur_x, estimate, dt, self.inference_cfg_rate, batch_size)
+ 
+         return cur_x
+ 
+@@ -2059,6 +2088,7 @@ class WholeEulerCFMGraphWrapper:
+             self.estimator,
+             n_timesteps=self.n_timesteps,
+             inference_cfg_rate=self.inference_cfg_rate,
++            first_step_guidance=self.first_step_guidance,
+             att_cache_dtype=self.att_cache_dtype,
+             max_graphs=1,
+             micro_batch_size=self.micro_batch_size,
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+index e4200177be..cbdf587d9c 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+@@ -549,6 +549,12 @@ class BatchedToken2Wav(nn.Module):
+         self.flow = token2wav.flow
+         self.hift = token2wav.hift
+         flow_parameter = next(self.flow.parameters(), None)
++        self._first_step_guidance = bool(
++            cfm_graph_cfg.get("first_step_guidance")
++            and flow_parameter is not None
++            and flow_parameter.device.type == "cuda"
++            and torch.version.hip is None
++        )
+         self._cfm_only_float16 = bool(cfm_float16 and not token2wav.float16)
+         if self._cfm_only_float16:
+             if flow_parameter is None or flow_parameter.device.type != "cuda":
+@@ -740,6 +746,7 @@ class BatchedToken2Wav(nn.Module):
+                         estimator=estimator,
+                         n_timesteps=self.n_timesteps,
+                         inference_cfg_rate=getattr(self.flow.decoder, "inference_cfg_rate", 0.7),
++                        first_step_guidance=self._first_step_guidance,
+                         att_cache_dtype=self._estimator_att_cache_dtype,
+                         max_graphs=max_graphs,
+                         max_serial_batch=max_serial_batch,
+@@ -2257,7 +2264,10 @@ class BatchedToken2Wav(nn.Module):
+                     _zero_padded_cnn_cache(step_cnn, estimator, pad_frames)
+                     # Both cache layouts must exclude padding from later chunks.
+                     step_att[..., mel_frames : mel_frames + pad_frames, :] = 0.0
+-                x = _euler_step(x, estimate, dt_steps[step], decoder.inference_cfg_rate, batch_size)
++                if self._first_step_guidance and step > 0:
++                    x = x + dt_steps[step] * estimate[:batch_size]
++                else:
++                    x = _euler_step(x, estimate, dt_steps[step], decoder.inference_cfg_rate, batch_size)
+                 if pad_frames:
+                     _zero_padded_frames(x, mel_frames)
+                 next_cnn.append(step_cnn)
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+index cc761add7f..e992f37cac 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+@@ -514,6 +514,7 @@ class MiniCPMO45Code2Wav(nn.Module):
+             raise ValueError("MiniCPM-o cfm_max_companions must be >= 0")
+         self._cfm_graph_config = {
+             "enabled": read_bool_flag(extra, "enable_cfm_graph", False),
++            "first_step_guidance": read_bool_flag(extra, "cfm_first_step_guidance", False),
+             "max_graphs": int(extra.get("cfm_max_graphs", 32)),
+             "bucket_frames": int(extra.get("cfm_graph_bucket_frames", 0)),
+             "capture_frames": extra.get("cfm_graph_capture_frames"),
