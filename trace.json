@@ -1,0 +1,185 @@
+{
+  "vllm_omni_commit": "1b923622b9d1d8580ee2b6f65aa8bff6f49f61df",
+  "checkpoint": "openbmb/MiniCPM-o-4_5@fb09628e98b1f55d8d5b863e0eccfcdd11bff499",
+  "deployment": "vllm_omni/deploy/minicpmo_4_5.yaml",
+  "software": {
+    "python": "3.12.13",
+    "vllm": "0.35.0",
+    "torch": "2.14.0+cu130",
+    "transformers": "5.20.2"
+  },
+  "gpu": "NVIDIA L20X, 143771 MiB, 570.133.20",
+  "temperature": 0,
+  "lead_units": 4,
+  "window": "basic",
+  "input_fixture": "tests/assets/minicpmo_4_5/text_stream_number_16k.wav",
+  "input_sha256": "aa0d189849262dcc2a921740e5bdc124aebb1412e82bed0c2488099063afa413",
+  "session_id": "duplex-7ce95fb0799048ec8fafd4d1ba5a4f6f",
+  "resident_request": "duplex-s.ZHVwbGV4LTdjZTk1ZmIwNzk5MDQ4ZWM4ZmFmZDRkMWJhNWE0ZjZm.e.0.r.stage0",
+  "epoch": 0,
+  "client_ack_ms": 100,
+  "partly_heard_seq": 1,
+  "next_unheard_speaking_seq": 2,
+  "next_unheard_start_ms": 840,
+  "rollback": {
+    "time": 1797088267.8413596,
+    "event": "worker.rollback",
+    "session": "duplex-7ce95fb0799048ec8fafd4d1ba5a4f6f",
+    "seq": 6,
+    "plan": {
+      "rollback_id": "duplex-s.ZHVwbGV4LTdjZTk1ZmIwNzk5MDQ4ZWM4ZmFmZDRkMWJhNWE0ZjZm.e.0.r.stage0-tb1-122",
+      "keep_seq": 1,
+      "cut_pos": 122,
+      "kept_unit_count": 1,
+      "reclose_last_kept": true,
+      "rolled_unit_inputs": [
+        [
+          2,
+          null
+        ],
+        [
+          3,
+          11
+        ],
+        [
+          4,
+          11
+        ],
+        [
+          5,
+          11
+        ]
+      ],
+      "replayed_has_speech_context": true,
+      "new_tail_len": 43,
+      "in_place": true
+    },
+    "old_suffix_ids": {
+      "1": [
+        151667,
+        151703,
+        12522,
+        5193,
+        264,
+        882,
+        11,
+        1052,
+        572,
+        264,
+        326,
+        57909,
+        53416,
+        6941,
+        7607,
+        13,
+        1260,
+        12163,
+        389,
+        151718,
+        151684
+      ],
+      "2": [
+        151706,
+        64,
+        2613,
+        12922,
+        304,
+        279,
+        6149,
+        151718,
+        151684
+      ],
+      "3": [
+        151706,
+        1055,
+        279,
+        17951,
+        13,
+        576,
+        151718,
+        151684
+      ],
+      "4": [
+        151706,
+        285,
+        1933,
+        572,
+        151718,
+        151684
+      ]
+    },
+    "kept_seqs": [
+      1,
+      3,
+      4,
+      5
+    ],
+    "media_before": {
+      "3": "614d6581efb427a75d3e56f59398e4506bd200494c4ceec2355e1d85218babee",
+      "4": "f14b629f8ef244cd52a47cbf5636c572e9186ff05d2d2c2d0c4dfa8e6c75dcb1",
+      "5": "7caade806d23eed1bcb2a9b8f5e9a36b359d37970f68c79e6db507e544ff07fe"
+    },
+    "media_after": {
+      "3": "614d6581efb427a75d3e56f59398e4506bd200494c4ceec2355e1d85218babee",
+      "4": "f14b629f8ef244cd52a47cbf5636c572e9186ff05d2d2c2d0c4dfa8e6c75dcb1",
+      "5": "7caade806d23eed1bcb2a9b8f5e9a36b359d37970f68c79e6db507e544ff07fe"
+    },
+    "new_suffix_ids": {
+      "1": [
+        151667,
+        151703,
+        12522,
+        5193,
+        264,
+        882,
+        11,
+        1052,
+        572,
+        264,
+        326,
+        57909,
+        53416,
+        6941,
+        7607,
+        13,
+        1260,
+        12163,
+        389,
+        151717,
+        151705,
+        151684
+      ],
+      "3": [
+        151705,
+        151684
+      ],
+      "4": [
+        151705,
+        151684
+      ],
+      "5": [
+        151705,
+        151684
+      ]
+    },
+    "history_restored": true,
+    "pending_speech": true
+  },
+  "responses": {
+    "interrupted": {
+      "response_id": "resp-duplex-7ce95fb0799048ec8fafd4d1ba5a4f6f-0-e5e56e72",
+      "text": "Once upon a time, there was a lighthouse keeper named Jack. He lived on a small island in the middle of the ocean. The island was",
+      "pcm_ms": 3840.0,
+      "packets": 4,
+      "pcm_sha256": "b1b581de4033917e0e4d0a4152ca138e91938dc798d97b540d56144376c4e790"
+    },
+    "follow-up": {
+      "response_id": "resp-duplex-7ce95fb0799048ec8fafd4d1ba5a4f6f-0-978e2493",
+      "text": "7 ",
+      "pcm_ms": 560.0,
+      "packets": 2,
+      "pcm_sha256": "912211819af1075f8f0a0252e5c43a0cfc841880a9b8b35e2fc4711d0ca89d2f"
+    }
+  },
+  "old_response_pcm_packets_after_cancellation": 0
+}
