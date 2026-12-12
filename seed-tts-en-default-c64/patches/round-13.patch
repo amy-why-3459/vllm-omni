@@ -1,0 +1,13 @@
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index a26cac61c2..c778a69863 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -225,6 +225,8 @@ platforms:
+         max_num_seqs: 64
+         # K-step advances one codec frame per FlashAttention query.
+         attention_backend: FLASH_ATTN
++        num_replicas: 2
++        devices: "0,0"
+         # K-step exposes two control logits, not codec prompt logprobs.
+         # Automatic KV sizing must not request generic prompt logprobs.
+         max_logprobs: 0

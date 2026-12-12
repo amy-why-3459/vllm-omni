@@ -1,0 +1,150 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_code2wav_batching.py b/tests/model_executor/models/minicpmo_4_5/test_code2wav_batching.py
+index eee40dfc33..8a6b56e5c5 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_code2wav_batching.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_code2wav_batching.py
+@@ -2888,3 +2888,34 @@ def test_pad_hidden_rows_preserves_request_order_and_owns_output(lengths):
+     for row in rows:
+         row.zero_()
+     torch.testing.assert_close(out, expected, rtol=0, atol=0)
++
++
++@pytest.mark.parametrize("discard", [False, True])
++def test_terminal_hift_width_batch_keeps_each_waveform_length(discard):
++    from cosyvoice2.flow.decoder_dit import DiT
++
++    native = _FakeToken2Wav()
++    native.flow.decoder.estimator = DiT(
++        in_channels=4, out_channels=1, depth=2, num_heads=2, head_dim=2, hidden_size=4
++    ).eval()
++    adapter = BatchedToken2Wav(native)
++    prompt = adapter.prepare_prompt("shared", "/fake/prompt.wav")
++    states = adapter.setup_batch(prompt, 2)
++    tokens = [torch.tensor([10, 11, 12]), torch.tensor([21, 22, 23, 24, 25])]
++    adapter.hift_graph_wrapper = SimpleNamespace(
++        graph={1: True},
++        _width_pad_target=lambda width, cache: 16,
++        replay_from_parts=lambda *args: None,
++        replay=native.hift.inference,
++    )
++    expected, _ = adapter.decode_ragged_batch(tokens, prompt, states, last_chunks=[True, True], discard_final=discard)
++    native.hift.calls.clear()
++    adapter._batch_terminal_hift = True
++    audio, next_states = adapter.decode_ragged_batch(
++        tokens, prompt, states, last_chunks=[True, True], discard_final=discard
++    )
++    assert native.hift.calls == ([2] if discard else [1, 1])
++    for actual, reference in zip(audio, expected, strict=True):
++        torch.testing.assert_close(actual, reference)
++    if discard:
++        assert all(old is new for old, new in zip(states, next_states, strict=True))
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index a26cac61c2..7349add2e5 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -178,6 +178,7 @@ platforms:
+         extra:
+           # Seed-TTS tuning; retain shared connector options on every platform.
+           hift_graph_continuation_frames: [3, 43]
++          hift_batch_terminal_widths: true
+           hift_graph_capture_batch_sizes: [1, 2, 4, 8, 16]
+           token2wav_spk_cpu_reference: false
+           token2wav_spk_cuda_graph: true
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+index fd743d6175..b0a1acad10 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+@@ -567,6 +567,12 @@ class BatchedToken2Wav(nn.Module):
+             )
+         encoder_cfg = dict(chunk_encoder_graph_config or {})
+         connector = connector_config or {}
++        self._batch_terminal_hift = (
++            bool(connector.get("hift_batch_terminal_widths", False))
++            and flow_parameter is not None
++            and flow_parameter.is_cuda
++            and torch.version.hip is None
++        )
+         left_context = int(connector.get("codec_left_context_frames", 0) or 0)
+         chunk_frames = int(connector.get("codec_chunk_frames", 25) or 25)
+         initial_frames = int(connector.get("initial_codec_chunk_frames", 0) or 0)
+@@ -3100,9 +3106,22 @@ class BatchedToken2Wav(nn.Module):
+         audios: list[torch.Tensor | None] = [None] * batch_size
+         next_states: list[BatchedToken2WavState | None] = [None] * batch_size
+         vocoder_groups: dict[tuple[Any, ...], list[int]] = {}
++        batch_terminal = (
++            self._batch_terminal_hift
++            and discard_final
++            and self.hift_graph_wrapper is not None
++            and bool(self.hift_graph_wrapper.graph)
++        )
+         for row, last_chunk in enumerate(last_chunks):
++            width = hidden_lengths[row]
++            if batch_terminal and last_chunk and width:
++                cache = states[row].hift_cache
++                history = cache["mel"].shape[2]
++                target = self.hift_graph_wrapper._width_pad_target(history + width, cache["source"].shape[2])
++                if target is not None:
++                    width = target - history
+             key = (
+-                hidden_lengths[row],
++                width,
+                 last_chunk,
+                 tuple(states[row].hift_cache["mel"].shape),
+                 tuple(states[row].hift_cache["source"].shape),
+@@ -3110,7 +3129,9 @@ class BatchedToken2Wav(nn.Module):
+             )
+             vocoder_groups.setdefault(key, []).append(row)
+ 
+-        for (hidden_length, last_chunk, *_), rows in vocoder_groups.items():
++        for (_, last_chunk, *_), rows in vocoder_groups.items():
++            lengths = [hidden_lengths[row] for row in rows]
++            hidden_length = max(lengths)
+             group_states = [states[row] for row in rows]
+             old_mel = self._hift_cache_batch(group_states, "mel")
+             old_source = self._hift_cache_batch(group_states, "source")
+@@ -3120,10 +3141,16 @@ class BatchedToken2Wav(nn.Module):
+                 # materializing a one-element concatenation.
+                 group_mel = chunk_mel[rows[0] : rows[0] + 1, :, :hidden_length]
+             else:
+-                group_mel = torch.cat(
+-                    [chunk_mel[row : row + 1, :, :hidden_length] for row in rows],
+-                    dim=0,
+-                )
++                mels = [chunk_mel[row : row + 1, :, :length] for row, length in zip(rows, lengths, strict=True)]
++                if min(lengths) < hidden_length:
++                    # Match HiFT graph width padding and leave the longest row at its actual boundary.
++                    mels = [
++                        F.pad(mel, (0, hidden_length - mel.size(2)), mode="replicate")
++                        if mel.size(2) < hidden_length
++                        else mel
++                        for mel in mels
++                    ]
++                group_mel = torch.cat(mels)
+             self._watchdog.phase(
+                 "decode/hift",
+                 {
+@@ -3156,7 +3183,12 @@ class BatchedToken2Wav(nn.Module):
+                 if not (discard_final and last_chunk):
+                     next_hift = {name: value.detach().clone() for name, value in next_hift.items()}
+             for group_row, row in enumerate(rows):
+-                audios[row] = emitted[group_row].reshape(-1).to(dtype=torch.float32)
++                audio = emitted[group_row].reshape(-1).to(dtype=torch.float32)
++                if lengths[group_row] < hidden_length:
++                    # Only consumed terminal rows can be right-padded. Their cache is discarded.
++                    hop = emitted.shape[-1] // (old_mel.shape[2] + hidden_length)
++                    audio = audio[: (old_mel.shape[2] + lengths[group_row]) * hop]
++                audios[row] = audio
+                 if discard_final and last_chunk:
+                     next_states[row] = states[row]
+                     continue
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+index 3565f61abd..bd21a35b98 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+@@ -453,6 +453,7 @@ class MiniCPMO45Code2Wav(nn.Module):
+             "initial_codec_chunk_frames": int(extra.get("initial_codec_chunk_frames", 0)),
+             "codec_left_context_frames": int(extra.get("codec_left_context_frames", 3)),
+             "hift_max_lazy_graphs": int(extra.get("hift_max_lazy_graphs", 8)),
++            "hift_batch_terminal_widths": read_bool_flag(extra, "hift_batch_terminal_widths", False),
+             "hift_graph_codec_chunk_frames": list(extra.get("hift_graph_codec_chunk_frames") or ()),
+             "hift_graph_first_chunk_frames": list(extra.get("hift_graph_first_chunk_frames") or ()),
+             "hift_graph_continuation_frames": list(extra.get("hift_graph_continuation_frames") or ()),

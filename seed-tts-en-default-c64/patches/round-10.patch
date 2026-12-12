@@ -1,0 +1,12 @@
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index a26cac61c2..a0f6692328 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -229,6 +229,7 @@ platforms:
+         # Automatic KV sizing must not request generic prompt logprobs.
+         max_logprobs: 0
+         kv_cache_memory_bytes: 4294967296  # 4 GiB
++        quantization: "fp8_per_tensor"
+         # K-step requires synchronous scheduling and the control stop ID.
+         speculative_config:
+           method: ngram

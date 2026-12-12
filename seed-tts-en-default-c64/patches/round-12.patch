@@ -1,0 +1,134 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_state.py b/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_state.py
+index 8535b42974..0b335e3073 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_state.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_state.py
+@@ -666,3 +666,38 @@ def test_cuda_advance_matches_eager_across_frames():
+         torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+     for field in ("tokens", "finished", "history", "steps", "emits", "stops", "last_tokens"):
+         torch.testing.assert_close(getattr(fused, field), getattr(eager, field), rtol=0, atol=0)
++
++
++@pytest.mark.skipif(not torch.cuda.is_available() or torch.version.hip is not None, reason="NVIDIA CUDA")
++def test_cuda_draw_and_advance_uses_first_index_on_ties_and_nans():
++    pytest.importorskip("triton")
++    device, eos = torch.device("cuda"), VOCAB_SIZE - 1
++    rng = torch.Generator(device=device).manual_seed(319)
++    logits = torch.randn(6, VOCAB_SIZE, device=device, generator=rng)
++    probabilities = logits.softmax(-1)
++    noise = torch.empty_like(probabilities).exponential_(generator=rng)
++    probabilities[1].fill_(1 / VOCAB_SIZE)
++    noise[1].fill_(1)
++    probabilities[2, 37] = probabilities[2, 4095] = torch.nan
++    probabilities[3, 12] = noise[3, 12] = 0
++    probabilities[4].zero_()
++    probabilities[4, eos] = 1
++    probabilities[5, [41, 42]] = 1
++    noise[5, [41, 42]] = 0
++    eager = TalkerCudaKStepState.allocate(6, 1, device)
++    fused = TalkerCudaKStepState.allocate(6, 1, device)
++    fused.restore(eager.snapshot())
++    assert fused.warmup_native_prelude(eos)
++    state = fused.snapshot()
++    fused.advance(probabilities, 0, eos, noise=noise)
++    fused.restore(state)
++    graph = torch.cuda.CUDAGraph()
++    with torch.cuda.graph(graph):
++        fused.advance(probabilities, 0, eos, noise=noise)
++    fused.restore(state)
++    graph.replay()
++    expected = (probabilities / noise).argmax(dim=-1)
++    eager.advance(expected, 0, eos)
++    assert expected[1:].tolist() == [0, 37, 12, eos, 41]
++    for field in ("tokens", "finished", "history", "steps", "emits", "stops", "last_tokens"):
++        torch.testing.assert_close(getattr(fused, field), getattr(eager, field), rtol=0, atol=0)
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py b/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py
+index e292eb9c02..ece6de1e06 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py
+@@ -138,6 +138,7 @@ try:  # Triton is NPU-only; other backends keep the eager prologue.
+     @triton.jit
+     def _advance_codec_frame(
+         sampled,
++        noise,
+         history,
+         steps,
+         finished,
+@@ -151,9 +152,21 @@ try:  # Triton is NPU-only; other backends keep the eager prologue.
+         eos_id: tl.constexpr,
+         vocab: tl.constexpr,
+         window: tl.constexpr,
++        draw_width: tl.constexpr,
+     ):
+         row = tl.program_id(0)
+-        token = tl.load(sampled + row)
++        if draw_width:
++            ids = tl.arange(0, draw_width)
++            prob = tl.load(sampled + row * vocab + ids, ids < vocab, 0.0)
++            random = tl.load(noise + row * vocab + ids, ids < vocab, 1.0)
++            ratio = tl.div_rn(prob, random)
++            # PyTorch argmax chooses the first NaN, then the lowest index on ties.
++            nan_index = tl.min(tl.where(ratio != ratio, ids, vocab), 0)
++            maximum = tl.max(tl.where(ids < vocab, ratio, -float("inf")), 0)
++            best = tl.min(tl.where((ids < vocab) & (ratio == maximum), ids, vocab), 0)
++            token = tl.where(nan_index < vocab, nan_index, best)
++        else:
++            token = tl.load(sampled + row)
+         step = tl.load(steps + row)
+         done = tl.load(finished + row)
+         stop_row = tl.load(row_ids + row)
+@@ -574,8 +587,8 @@ class TalkerCudaKStepState:
+         if batched_noise:
+             assert self.exponential_noise is not None
+             scores = scores if len(groups) == 1 else torch.cat(filtered)
+-            sampled_ids = (scores.softmax(dim=-1) / self.exponential_noise[frame]).argmax(dim=-1)
+-            return self.advance(sampled_ids, frame, eos_token_id)
++            probabilities = scores.softmax(dim=-1)
++            return self.advance(probabilities, frame, eos_token_id, noise=self.exponential_noise[frame])
+ 
+         sampled = []
+         for row, (config, generator) in enumerate(zip(sampling, generators)):
+@@ -588,15 +601,28 @@ class TalkerCudaKStepState:
+             sampled.append(token)
+         return self.advance(torch.cat(sampled), frame, eos_token_id)
+ 
+-    def advance(self, sampled: torch.Tensor, frame: int, eos_token_id: int) -> torch.Tensor:
++    def advance(
++        self, sampled: torch.Tensor, frame: int, eos_token_id: int, *, noise: torch.Tensor | None = None
++    ) -> torch.Tensor:
++        """Commit a codec ID per row, or draw it from probabilities and supplied exponential noise."""
+         if (
+             self._native_prelude_eos == eos_token_id
+             and sampled.is_cuda
+             and torch.version.hip is None
+             and sampled.is_contiguous()
++            and (
++                noise is None
++                or (
++                    noise.is_contiguous()
++                    and noise.device == sampled.device
++                    and sampled.dtype == noise.dtype == torch.float32
++                    and sampled.shape == noise.shape == self.stop_mask.shape
++                )
++            )
+         ):
+-            _advance_codec_frame[(sampled.numel(),)](
++            _advance_codec_frame[(self.steps.numel(),)](
+                 sampled,
++                noise,
+                 self.history,
+                 self.steps,
+                 self.finished,
+@@ -610,9 +636,12 @@ class TalkerCudaKStepState:
+                 eos_id=eos_token_id,
+                 vocab=VOCAB_SIZE,
+                 window=HISTORY_WINDOW,
+-                num_warps=1,
++                draw_width=triton.next_power_of_2(VOCAB_SIZE) if noise is not None else 0,
++                num_warps=8 if noise is not None else 1,
+             )
+             return self.last_tokens
++        if noise is not None:
++            sampled = (sampled / noise).argmax(dim=-1)
+         was_finished = self.finished.clone()
+         next_step = self.steps + 1
+         stop = (sampled == eos_token_id) | self.stop_mask[self.row_ids, sampled] | (next_step >= self.max_tokens)
