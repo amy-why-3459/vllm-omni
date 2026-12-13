@@ -1,5 +1,5 @@
 {
-  "best": "round-27",
+  "best": "round-28",
   "minimum_improvement_target_pct": 50,
   "measurements": [
     {
@@ -900,6 +900,37 @@
       "num_audio_rtf_samples": 1088,
       "parent_revision": "a7a46870d9aaec268f12dcc62fd8523d2cb6a4ae",
       "utmos_mean": 3.3605837620356502,
+      "utmos_n": 1088
+    },
+    {
+      "label": "round-28",
+      "revision": "3eb892f4255ea72526aa757af3206f0dff1bcca5",
+      "yaml_sha256": "16e1096fb3f4f023f5a27c53a9487bb651aa88568a72e869fd133570e9149deb",
+      "change": "Warm codec RNG and nucleus sampling, reuse frame-only KV snapshots and the warm stream, and narrow short-context Talker graphs",
+      "parent": "round-27",
+      "improvement_pct": 32.727970681597654,
+      "matched_control": "control-frozen",
+      "instantaneous_peak_in_flight": 64,
+      "matched_improvement_pct": 35.28870521924211,
+      "request_throughput": 46.98294621907404,
+      "duration": 23.157338727265596,
+      "completed": 1088,
+      "failed": 0,
+      "timed_out_requests": 0,
+      "mean_audio_rtf": 0.3101824148221545,
+      "mean_audio_ttfp_ms": 692.9144232160658,
+      "audio_throughput": 211.12961457196397,
+      "seed_tts_content_error_mean": 0.022990856281838116,
+      "seed_tts_sim_mean": 0.8625929461901679,
+      "seed_tts_content_evaluated": 1088,
+      "seed_tts_sim_evaluated": 1088,
+      "quality_ok": true,
+      "p99_audio_rtf": 0.8635886483402407,
+      "p99_audio_ttfp_ms": 2266.6143445111807,
+      "mean_audio_duration_s": 4.49375,
+      "num_audio_rtf_samples": 1088,
+      "parent_revision": "28d6cf1e3c7da00199987eb3f10d803e327a559f",
+      "utmos_mean": 3.3608819189317085,
       "utmos_n": 1088
     }
   ]
