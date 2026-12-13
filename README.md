@@ -1,11 +1,11 @@
 # MiniCPM-o 4.5 resident interruption playback trace
 
-One WebSocket session on commit `1b923622b9d1d8580ee2b6f65aa8bff6f49f61df` used the default three-stage CUDA deployment. The client requested a lighthouse story, acknowledged 100 ms of playback, sent a recording that says “The secret number is seven,” cancelled the story and asked what number it had supplied. The two WAVs contain generated model output. The interrupted WAV includes all delivered PCM, including the unplayed suffix.
+One WebSocket session on commit `a0d9b9f9e0e4d2884bc7343baec4f865692695d8` used the default three-stage CUDA deployment. The client requested a lighthouse story, acknowledged 100 ms of playback, sent a recording that says “The secret number is seven,” cancelled the story and asked what number it had supplied. The two WAVs contain generated model output. The interrupted WAV includes all delivered PCM, including the unplayed suffix.
 
 | Observation | Recorded value |
 | --- | --- |
 | Session epoch | 0 |
-| Resident Thinker request across both turns | `duplex-s.ZHVwbGV4LTdjZTk1ZmIwNzk5MDQ4ZWM4ZmFmZDRkMWJhNWE0ZjZm.e.0.r.stage0` |
+| Resident Thinker request across both turns | `duplex-s.ZHVwbGV4LTQ4NTZmMWEyOTU2MzQxZGQ5NjRlNmZiNjY5NzY4NTE5.e.0.r.stage0` |
 | Partially heard unit | Seq 1, starting at 0 ms |
 | First wholly unplayed speaking unit | Seq 2, starting at 840 ms |
 | KV boundary | Keep through seq 1, truncate at token 122, prefill 43 tail rows |
@@ -16,7 +16,9 @@ One WebSocket session on commit `1b923622b9d1d8580ee2b6f65aa8bff6f49f61df` used 
 
 The worker recorded identical embedding SHA-256 digests before and after replay for each real unit. The rebuilt user units end in the listen and end-of-unit tokens. The worker restored the sampling history at the first rolled unit. Each packet in the wire log includes its event ID, response ID, item ID, byte count, cumulative end time and PCM digest. The summary ties the scheduler's plan to the cached unit IDs. [Trace summary](trace.json) · [Client events](wire.jsonl) · [Stage and worker events](server-events.jsonl)
 
-[Interrupted response WAV](interrupted.wav) · [Follow-up response WAV](follow-up.wav) · [Input recording](https://github.com/vllm-project/vllm-omni/blob/1b923622b9d1d8580ee2b6f65aa8bff6f49f61df/tests/assets/minicpmo_4_5/text_stream_number_16k.wav)
+[Interrupted response WAV](interrupted.wav) · [Follow-up response WAV](follow-up.wav) · [Input recording](https://github.com/vllm-project/vllm-omni/blob/a0d9b9f9e0e4d2884bc7343baec4f865692695d8/tests/assets/minicpmo_4_5/text_stream_number_16k.wav)
+
+The separate [Omni-DuplexEval comparison](omni-duplex-eval.json) covers the 120 `PR_correction` nightly samples at concurrency 8, using the same GPU for the merge base and this PR. Generation was timed once per revision. The judge scored those responses after timing ended.
 
 ## Reproduction
 
