@@ -302,6 +302,25 @@
       "request_peak_gib": 66.62548828125,
       "retained": true,
       "parent": "95ba58006d949e34e4c07f1bed6d86f441b9ce7e"
+    },
+    {
+      "mean_audio_rtf": 0.30550942000747283,
+      "p99_audio_rtf": 0.6361847198613503,
+      "mean_audio_ttfp_ms": 653.5491878183915,
+      "p99_audio_ttfp_ms": 1685.3209943510587,
+      "request_throughput": 47.692128226306004,
+      "mean_audio_duration_s": 4.4698529411764705,
+      "seed_tts_content_error_mean": 0.023536085664383675,
+      "seed_tts_sim_mean": 0.8654496239717392,
+      "completed": 1088,
+      "failed": 0,
+      "label": "f15",
+      "revision": "a4de76c9ca5af8fb285c76382f3036af92ea51d2",
+      "deploy_sha256": "51c3c1c980d7eb0bd11ccb9a08ae6614a37b3d8be7ee53ca7f9eb57070544c16",
+      "utmos": 3.3640631715602733,
+      "request_peak_gib": 66.44317626953125,
+      "retained": true,
+      "parent": "4b9736066aff16ec05c5605143500e2149e62446"
     }
   ]
 }

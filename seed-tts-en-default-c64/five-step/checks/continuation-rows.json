@@ -1,0 +1,110 @@
+[
+  {
+    "rows": 8,
+    "codec_frames": 28,
+    "history": 150,
+    "four_rows_ms": 2.705728054046631,
+    "eight_rows_ms": 1.54367995262146,
+    "relative_l2_hidden_cnn_attention": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "rows": 12,
+    "codec_frames": 28,
+    "history": 150,
+    "four_rows_ms": 4.0,
+    "eight_rows_ms": 2.8880960941314697,
+    "relative_l2_hidden_cnn_attention": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "rows": 16,
+    "codec_frames": 28,
+    "history": 150,
+    "four_rows_ms": 5.316192150115967,
+    "eight_rows_ms": 3.082688093185425,
+    "relative_l2_hidden_cnn_attention": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "rows": 8,
+    "codec_frames": 28,
+    "history": 200,
+    "four_rows_ms": 2.8083839416503906,
+    "eight_rows_ms": 1.6119359731674194,
+    "relative_l2_hidden_cnn_attention": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "rows": 12,
+    "codec_frames": 28,
+    "history": 200,
+    "four_rows_ms": 4.303743839263916,
+    "eight_rows_ms": 3.0347840785980225,
+    "relative_l2_hidden_cnn_attention": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "rows": 16,
+    "codec_frames": 28,
+    "history": 200,
+    "four_rows_ms": 5.538368225097656,
+    "eight_rows_ms": 3.274143934249878,
+    "relative_l2_hidden_cnn_attention": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "rows": 8,
+    "codec_frames": 28,
+    "history": 250,
+    "four_rows_ms": 3.010495901107788,
+    "eight_rows_ms": 1.7576639652252197,
+    "relative_l2_hidden_cnn_attention": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "rows": 12,
+    "codec_frames": 28,
+    "history": 250,
+    "four_rows_ms": 4.355167865753174,
+    "eight_rows_ms": 3.290560007095337,
+    "relative_l2_hidden_cnn_attention": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "rows": 16,
+    "codec_frames": 28,
+    "history": 250,
+    "four_rows_ms": 5.949535846710205,
+    "eight_rows_ms": 3.570751905441284,
+    "relative_l2_hidden_cnn_attention": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+]

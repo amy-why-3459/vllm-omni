@@ -19,3 +19,13 @@ Run the comparison from the engine repository root with its dependencies install
 ```bash
 python "$CHECKS/compare_singleton_reference.py" --model "$MODEL" --seed-tts-en "$DATASET/en" --output "$OUTPUT"
 ```
+
+## Wider continuation graphs
+
+CUDA event measurements compare the same checkpoint and cached inputs through four-row and eight-row Conformer graphs. All nine combinations of batch size (8, 12, 16) and cached frames (150, 200, 250) returned identical hidden states, convolution histories and attention histories. The time for each encoder call fell by 24.4% to 43.0%. Both configurations use four reference rows and identical reference conditioning. [CUDA measurements](continuation-rows.json)
+
+Run the comparison from the engine checkout with a reserved CUDA device.
+
+```bash
+python "$CHECKS/compare_continuation_rows.py" --model "$MODEL" --output "$OUTPUT"
+```

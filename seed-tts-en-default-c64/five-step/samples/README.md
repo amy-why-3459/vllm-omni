@@ -12,3 +12,4 @@ Each folder contains the first request in the ordered English manifest, “Get t
 | Eight-row CFM microbatches | [WAV](f05/utterance.wav) | [Record](f05/record.json) |
 | Packed Conformer attention | [WAV](f10/utterance.wav) | [Record](f10/record.json) |
 | Singleton reference encoding | [WAV](f14/utterance.wav) | [Record](f14/record.json) |
+| Wider Conformer continuation graphs | [WAV](f15/utterance.wav) | [Record](f15/record.json) |
