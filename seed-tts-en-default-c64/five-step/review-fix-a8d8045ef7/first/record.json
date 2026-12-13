@@ -1,0 +1,62 @@
+{
+  "audio_rtf": 0.6448980941272834,
+  "ttft_s": 0.44070903956890106,
+  "tpot_s": 0.1459771285040511,
+  "output_tokens": 10,
+  "revision": "a8d8045ef7add81044d190aecf998dfb4a6dcdc4",
+  "uid": "common_voice_en_10119832-common_voice_en_10119840",
+  "synthesis_text": "Get the trust fund to the bank early.",
+  "output_text": "Get the trust fund to the bank early.",
+  "ref_text": "We asked over twenty different people, and they all said it was his.",
+  "ref_audio_path": "prompt-wavs/common_voice_en_10119832.wav",
+  "ref_sha256": "af3ac928e98cdb171c9abdc611813f2cc40c52b71167790b785628104f81f389",
+  "pcm_sha256": "d6c16b71acf5c0358e7b2bab8468e96aef4f8e22270bea01c4e14a90d0317f4d",
+  "chunks": [
+    {
+      "file": "chunk-001.wav",
+      "pcm_sha256": "1f130c5b6330b7dbaa0b3c4aa9cffc8646deda94a444c58683928bdce04bf3ba",
+      "pcm_bytes": 40320
+    },
+    {
+      "file": "chunk-002.wav",
+      "pcm_sha256": "19bd7bce47011d41a221a0804ae0f03303b326e67612f4eea4f8b09022add6ef",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-003.wav",
+      "pcm_sha256": "ec592ea56fe9d63c2bc65a8282433e4cfefba8b1944bda74e7078a13999664e3",
+      "pcm_bytes": 42240
+    }
+  ],
+  "index": 0,
+  "start_s": 0.0,
+  "request_latency_s": 1.754503196105361,
+  "first_audio_s": 0.8803570885211229,
+  "audio_duration_s": 2.72,
+  "audio_latency_s": 1.7541228160262108,
+  "playback": {
+    "index": 0,
+    "sample_rate": 24000,
+    "channels": 1,
+    "sample_width": 2,
+    "chunk_arrival_times_s": [
+      0.8803570885211229,
+      1.328649902716279,
+      1.7541228160262108
+    ],
+    "chunk_sizes_bytes": [
+      40320,
+      48000,
+      42240
+    ],
+    "response_end_s": 1.7546579129993916,
+    "max_underrun_s": 0.0,
+    "underrun_event_count": 0,
+    "is_continuous": true,
+    "stage_gen_time_ms": {
+      "0": 223.13069738447666,
+      "1": 634.90866497159,
+      "2": 1521.9859555363655
+    }
+  }
+}

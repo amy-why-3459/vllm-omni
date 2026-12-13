@@ -1,0 +1,104 @@
+{
+  "audio_rtf": 0.15163943830455812,
+  "ttft_s": 0.17797363735735416,
+  "tpot_s": 0.036945331593354544,
+  "output_tokens": 31,
+  "revision": "a8d8045ef7add81044d190aecf998dfb4a6dcdc4",
+  "uid": "common_voice_en_682528-common_voice_en_682530",
+  "synthesis_text": "Before guns were invented, armies had to throw bullets at each other and if a bullet touched you, you had to sit out until the next war.",
+  "output_text": "Before guns were invented, armies had to throw bullets at each other and if a bullet touched you, you had to sit out until the next war.",
+  "ref_text": "The land was ruined, and I had to find some other way to earn a living.",
+  "ref_audio_path": "prompt-wavs/common_voice_en_682528.wav",
+  "ref_sha256": "026b62ebf2faee2c856a33d5c53e4201ba4e9738f9a2a5c6df332b547024968c",
+  "pcm_sha256": "c026f0e3e99286734a0e7ee727887379c0b1e4a3959929a3ccd8666b13cae52b",
+  "chunks": [
+    {
+      "file": "chunk-001.wav",
+      "pcm_sha256": "c1233c16248ceef2713fba885e3edef09c59177bc448be7f130e17098be19434",
+      "pcm_bytes": 40320
+    },
+    {
+      "file": "chunk-002.wav",
+      "pcm_sha256": "59e123d8dae45a2b220dd41a6b052fde19ddcd39b2e73b4271f4fd88d6552315",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-003.wav",
+      "pcm_sha256": "7b43703035e14ed52729ccbd4e2f8d5327c45d16134733ddbf312b01ebc9866d",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-004.wav",
+      "pcm_sha256": "a26e93ebed42c406d1f058cee9f50bc75ce022eb5d7b2c1b334f6375e66b0ed7",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-005.wav",
+      "pcm_sha256": "40e0cce48d5e364abfcac843126982d4bbf01ccd90a7b2c4ed395c4b0c527b3f",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-006.wav",
+      "pcm_sha256": "1b8028e8b06c99e3480d3eef18cd2fc10a3af1662ee5a577bf6bb5da957381f2",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-007.wav",
+      "pcm_sha256": "21d20b4f209d84482d40004053bf3d3d95c1b2e0666b0eb0128bbe3f269ad591",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-008.wav",
+      "pcm_sha256": "5cbe4f2dd57c94e742fadc52b6219989e4a8558de356bfb6786e3bd9890aa57a",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-009.wav",
+      "pcm_sha256": "0e61df142731dac3ac6ec57fedce629abd83c0f611315d6d73fc2900b9a7088c",
+      "pcm_bytes": 30720
+    }
+  ],
+  "index": 1062,
+  "start_s": 21.571437193080783,
+  "request_latency_s": 1.2863335851579905,
+  "first_audio_s": 0.5172354485839605,
+  "audio_duration_s": 8.48,
+  "audio_latency_s": 1.2859024368226528,
+  "playback": {
+    "index": 1062,
+    "sample_rate": 24000,
+    "channels": 1,
+    "sample_width": 2,
+    "chunk_arrival_times_s": [
+      0.5172354485839605,
+      0.6751795392483473,
+      0.8387492150068283,
+      0.909857265651226,
+      0.975923964753747,
+      1.0538906212896109,
+      1.1222478318959475,
+      1.2336863446980715,
+      1.2859024368226528
+    ],
+    "chunk_sizes_bytes": [
+      40320,
+      48000,
+      48000,
+      48000,
+      48000,
+      48000,
+      48000,
+      48000,
+      30720
+    ],
+    "response_end_s": 1.2865425050258636,
+    "max_underrun_s": 0.0,
+    "underrun_event_count": 0,
+    "is_continuous": true,
+    "stage_gen_time_ms": {
+      "0": 99.50143471360207,
+      "1": 1043.6501316726208,
+      "2": 1202.8640359640121
+    }
+  }
+}
