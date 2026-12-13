@@ -1,0 +1,168 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_cfm_graph_bucketing.py b/tests/model_executor/models/minicpmo_4_5/test_cfm_graph_bucketing.py
+index e7032eebb2..dee1dd88d6 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_cfm_graph_bucketing.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_cfm_graph_bucketing.py
+@@ -263,14 +263,18 @@ def test_zero_padded_cnn_cache_uniform_blocks_use_one_write():
+ 
+ 
+ @pytest.mark.parametrize("max_graphs", [15, 32])
+-def test_precapture_covers_final_chunk_without_displacing_steady_graphs(monkeypatch, max_graphs):
++@pytest.mark.parametrize("secondary_budget", [0, 2])
++def test_precapture_covers_final_chunk_without_displacing_steady_graphs(monkeypatch, max_graphs, secondary_budget):
+     from vllm_omni.model_executor.models.minicpmo_4_5.code2wav import graphs as graph_module
+ 
+     captured = []
++    entries = {}
++    peers = []
+     stats = {"captures": 0}
+ 
+     def entry(*, graph_batch, query_cap, offset, **kwargs):
+         captured.append((graph_batch, query_cap, offset))
++        entries[graph_batch, query_cap, offset] = ()
+         stats["captures"] += 1
+         return ()
+ 
+@@ -281,8 +285,8 @@ def test_precapture_covers_final_chunk_without_displacing_steady_graphs(monkeypa
+         offset_bucket_frames=50,
+         query_widths=(50,),
+         _graph_batches=lambda: [1, 2, 4, 8, 16],
+-        max_graphs=max_graphs,
+-        _cache={},
++        max_graphs=max_graphs + secondary_budget,
++        _cache=entries,
+         _slot_graphs={},
+         device=torch.device("cpu"),
+         dtype=torch.float32,
+@@ -291,6 +295,19 @@ def test_precapture_covers_final_chunk_without_displacing_steady_graphs(monkeypa
+         _stats=stats,
+         arena=SimpleNamespace(att_bytes=lambda: 0),
+     )
++    if secondary_budget:
++        # The graph builder is mocked. Only exercise the CUDA startup admission.
++        wrapper.device = torch.device("cuda")
++        empty = torch.empty
++        monkeypatch.setattr(graph_module.torch, "empty", lambda shape, **kwargs: empty(shape))
++        wrapper.precapture_companion_frames = 50
++        wrapper.max_graph_batch = 64
++        wrapper.micro_batch_size = 16
++        wrapper._max_companions = 3
++        wrapper._companions = peers
++        wrapper.stats_snapshot = lambda: {"cache_size": len(entries) + len(peers)}
++        wrapper._graph_key = lambda batch, width, offset, x: (batch, width, offset)
++        wrapper._parallel_entry = lambda groups, fills, **kw: peers.append((groups, kw["query_cap"], kw["offset"]))
+     monkeypatch.setattr(graph_module, "_memory_snapshot", lambda device: None)
+     count = WholeEulerCFMGraphWrapper.precapture(
+         wrapper,
+@@ -303,7 +320,10 @@ def test_precapture_covers_final_chunk_without_displacing_steady_graphs(monkeypa
+         tail_frames=6,
+     )
+     assert captured[:15] == [(b, 50, o) for b in [16, 8, 4, 2, 1] for o in [400, 350, 300]]
+-    assert count == min(max_graphs, 32)
++    expected_primary = min(max_graphs + secondary_budget, 32)
++    expected_peers = min(secondary_budget, max_graphs + secondary_budget - expected_primary)
++    assert count == expected_primary + expected_peers
++    assert peers == [([(16, 16)] * 2, 50, offset) for offset in [300, 350][:expected_peers]]
+     assert wrapper.query_widths == (50,)
+     if max_graphs == 32:
+         assert (1, 100, 350) in captured
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 5e6eaf50dc..752886393a 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -180,6 +180,8 @@ platforms:
+           token2wav_n_timesteps: 3
+           hift_graph_continuation_frames: [3, 43]
+           hift_graph_capture_batch_sizes: [1, 2, 4, 8, 16]
++          # Capture secondary CFM streams for the regular 25-codec-frame chunk.
++          cfm_precapture_companion_frames: 50
+           token2wav_spk_cpu_reference: false
+           token2wav_spk_cuda_graph: true
+           token2wav_s3_cuda_graph: true
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py
+index 7117c8044a..ce34722807 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/graphs.py
+@@ -1509,6 +1509,7 @@ class WholeEulerCFMGraphWrapper:
+         att_slots: int = 0,
+         row_offsets: bool = False,
+         max_companions: int = 3,
++        precapture_companion_frames: int = 0,
+     ) -> None:
+         """``ragged_body(estimator, input, t_emb, mask, cnn, att, cnn_out, att_out, lengths)``
+         replaces ``estimator.blocks_forward_chunk`` in the captured solve when
+@@ -1601,6 +1602,7 @@ class WholeEulerCFMGraphWrapper:
+         self._slot_graphs: dict[tuple, tuple] = {}
+         self._companions = []
+         self._max_companions = max(0, int(max_companions))
++        self.precapture_companion_frames = int(precapture_companion_frames)
+         self._capture_stream = None
+         self._capture_pool = None
+ 
+@@ -2511,6 +2513,7 @@ class WholeEulerCFMGraphWrapper:
+         x = torch.empty((1, int(channels), 1), device=self.device, dtype=self.dtype)
+         ensure = functools.partial(self._ensure_graph, x=x, spk_dim=int(spk_dim), fill=self._precapture_fill)
+         before = self._stats["captures"]
++        secondary_captures = 0
+         for graph_batch, query_cap, offset in keys:
+             memory_before, arena_before = _memory_snapshot(self.device), self.arena.att_bytes()
+             if ensure(graph_batch=graph_batch, query_cap=query_cap, offset=offset) is None:
+@@ -2527,7 +2530,34 @@ class WholeEulerCFMGraphWrapper:
+                         held / 2**30,
+                     )
+                     break
+-        return self._stats["captures"] - before
++        else:
++            if (
++                self.device.type == "cuda"
++                and self.precapture_companion_frames > 0
++                and self.max_graph_batch >= 2 * self.micro_batch_size
++            ):
++                # Parallel replay needs its own stream, graph and workspace.
++                # Warm only a width already covered by the primary graph.
++                width = _capture_query_width(self.precapture_companion_frames, widths)
++                batch = self.micro_batch_size
++                initial_peers = len(self._companions)
++                for offset in reversed(grid):
++                    if (
++                        len(self._companions) >= self._max_companions
++                        or self.stats_snapshot()["cache_size"] >= self.max_graphs
++                    ):
++                        break
++                    if self._graph_key(batch, width, offset, x) in self._cache:
++                        self._parallel_entry(
++                            [(batch, batch)] * 2,
++                            [self._precapture_fill] * 2,
++                            x=x,
++                            query_cap=width,
++                            offset=offset,
++                            spk_dim=spk_dim,
++                        )
++                secondary_captures = len(self._companions) - initial_peers
++        return self._stats["captures"] - before + secondary_captures
+ 
+     def replay(
+         self,
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+index 287f59201d..e8e451180d 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+@@ -767,6 +767,7 @@ class BatchedToken2Wav(nn.Module):
+                         )
+                         else None,
+                         row_offsets=self._row_offset_merge,
++                        precapture_companion_frames=int(cfm_graph_cfg.get("precapture_companion_frames", 0)),
+                         max_companions=3
+                         if cfm_graph_cfg.get("max_companions") is None
+                         else int(cfm_graph_cfg["max_companions"]),
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+index b6e7c4f30e..d9297a23ae 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+@@ -526,6 +526,7 @@ class MiniCPMO45Code2Wav(nn.Module):
+             "max_graph_batch": max_graph_batch,
+             "micro_batch_size": micro_batch_size,
+             "max_companions": max_companions,
++            "precapture_companion_frames": int(extra.get("cfm_precapture_companion_frames", 0)),
+             "pad_max_rows": extra.get("whole_euler_pad_max_rows"),
+             # CUDA FP32 fusion respects the TF32 opt-out. CUDA/ROCm FP16 CFM
+             # and NPU fusion do not depend on TF32. An explicit

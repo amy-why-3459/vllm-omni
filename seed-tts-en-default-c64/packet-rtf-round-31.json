@@ -1,0 +1,20 @@
+{
+  "all": {
+    "n": 1088,
+    "rtf": 0.3014431770107817,
+    "first_packet_rtf": 0.16554061613929355,
+    "subsequent_packets_rtf": 0.13590256087148816
+  },
+  "first_64": {
+    "n": 64,
+    "rtf": 0.7493434021091931,
+    "first_packet_rtf": 0.6530199788959048,
+    "subsequent_packets_rtf": 0.0963234232132883
+  },
+  "following_1024": {
+    "n": 1024,
+    "rtf": 0.273449412942131,
+    "first_packet_rtf": 0.13507315596700536,
+    "subsequent_packets_rtf": 0.13837625697512565
+  }
+}
