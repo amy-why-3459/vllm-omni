@@ -9,3 +9,13 @@ From the engine repository root with the MiniCPM-o dependencies installed and a 
 ```bash
 python "$CHECKS/compare_conformer.py" --model "$MODEL" --seed-tts-en "$DATASET/en" --output "$OUTPUT"
 ```
+
+## Singleton reference encoder
+
+The first eight distinct English reference files were processed through both the separate reference path and the prewarmed joint CUDA frontend. Seven produced the same acoustic tokens at every position. One differed at one of 75 positions. The smallest speaker-embedding cosine was 0.999994 and the largest relative mel L2 difference was below 0.000027. Each timed path used one call per reference. The first two separate-path calls include initialization overhead. [Per-reference measurements](singleton-reference-native.json)
+
+Run the comparison from the engine repository root with its dependencies installed and a reserved CUDA device.
+
+```bash
+python "$CHECKS/compare_singleton_reference.py" --model "$MODEL" --seed-tts-en "$DATASET/en" --output "$OUTPUT"
+```

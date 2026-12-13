@@ -1,0 +1,40 @@
+{
+  "uid": "common_voice_en_10119832-common_voice_en_10119840",
+  "synthesis_text": "Get the trust fund to the bank early.",
+  "output_text": "Get the trust fund to the bank early.",
+  "ref_text": "We asked over twenty different people, and they all said it was his.",
+  "ref_audio_path": "prompt-wavs/common_voice_en_10119832.wav",
+  "ref_sha256": "af3ac928e98cdb171c9abdc611813f2cc40c52b71167790b785628104f81f389",
+  "pcm_sha256": "b38992866a255b338ba8085272918fcb810d365302d3268c33b73dacbdad8b8d",
+  "channels": 1,
+  "sample_width": 2,
+  "sample_rate": 24000,
+  "chunk_sizes_bytes": [
+    40320,
+    48000,
+    42240
+  ],
+  "chunk_arrival_times_s": [
+    0.8230318650603294,
+    1.4083754438906908,
+    1.8827021606266499
+  ],
+  "revision": "4b9736066aff16ec05c5605143500e2149e62446",
+  "chunks": [
+    {
+      "file": "chunk-001.wav",
+      "pcm_bytes": 40320,
+      "pcm_sha256": "d0f0095ab0bdf75d2e3217be93540411a19cdcb250066078a12c3ac1317127cd"
+    },
+    {
+      "file": "chunk-002.wav",
+      "pcm_bytes": 48000,
+      "pcm_sha256": "26855d52d7dbb6bfcf4cc880280ca98fb13b3ec55c12f4f6f379077cf2e2e00f"
+    },
+    {
+      "file": "chunk-003.wav",
+      "pcm_bytes": 42240,
+      "pcm_sha256": "3b0395e8417c43556687ebccdbb804d6f8e2d31a84541e5691b7114c36518a95"
+    }
+  ]
+}

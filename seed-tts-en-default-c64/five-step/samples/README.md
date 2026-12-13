@@ -11,3 +11,4 @@ Each folder contains the first request in the ordered English manifest, “Get t
 | Sixteen reference setups per vocoder | [WAV](f04/utterance.wav) | [Record](f04/record.json) |
 | Eight-row CFM microbatches | [WAV](f05/utterance.wav) | [Record](f05/record.json) |
 | Packed Conformer attention | [WAV](f10/utterance.wav) | [Record](f10/record.json) |
+| Singleton reference encoding | [WAV](f14/utterance.wav) | [Record](f14/record.json) |

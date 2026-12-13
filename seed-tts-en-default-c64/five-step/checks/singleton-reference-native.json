@@ -1,0 +1,66 @@
+[
+  {
+    "reference": "prompt-wavs/common_voice_en_10119832.wav",
+    "original_ms": 180.96309527754784,
+    "joint_ms": 5.837012082338333,
+    "equal_token_fraction": 1.0,
+    "relative_mel_l2": 2.5390279915882275e-05,
+    "speaker_cosine": 0.9999983310699463
+  },
+  {
+    "reference": "prompt-wavs/common_voice_en_103675.wav",
+    "original_ms": 1464.9468753486872,
+    "joint_ms": 5.305308848619461,
+    "equal_token_fraction": 1.0,
+    "relative_mel_l2": 1.9906512534362264e-05,
+    "speaker_cosine": 0.9999986290931702
+  },
+  {
+    "reference": "prompt-wavs/common_voice_en_10933823.wav",
+    "original_ms": 12.023178860545158,
+    "joint_ms": 5.155123770236969,
+    "equal_token_fraction": 1.0,
+    "relative_mel_l2": 1.9506513126543723e-05,
+    "speaker_cosine": 0.999998927116394
+  },
+  {
+    "reference": "prompt-wavs/common_voice_en_120405.wav",
+    "original_ms": 9.922219440340996,
+    "joint_ms": 4.989050328731537,
+    "equal_token_fraction": 1.0,
+    "relative_mel_l2": 2.5106253815465607e-05,
+    "speaker_cosine": 0.9999990463256836
+  },
+  {
+    "reference": "prompt-wavs/common_voice_en_1205005.wav",
+    "original_ms": 9.71614383161068,
+    "joint_ms": 4.943594336509705,
+    "equal_token_fraction": 1.0,
+    "relative_mel_l2": 2.1148185624042526e-05,
+    "speaker_cosine": 0.9999943971633911
+  },
+  {
+    "reference": "prompt-wavs/common_voice_en_123125.wav",
+    "original_ms": 9.805025532841682,
+    "joint_ms": 4.949679598212242,
+    "equal_token_fraction": 1.0,
+    "relative_mel_l2": 2.17495507968124e-05,
+    "speaker_cosine": 0.9999986886978149
+  },
+  {
+    "reference": "prompt-wavs/common_voice_en_125386.wav",
+    "original_ms": 9.925752878189087,
+    "joint_ms": 4.986952990293503,
+    "equal_token_fraction": 1.0,
+    "relative_mel_l2": 2.6493855330045335e-05,
+    "speaker_cosine": 0.999998152256012
+  },
+  {
+    "reference": "prompt-wavs/common_voice_en_137148.wav",
+    "original_ms": 9.796705096960068,
+    "joint_ms": 4.970483481884003,
+    "equal_token_fraction": 0.9866666793823242,
+    "relative_mel_l2": 2.3345399313257076e-05,
+    "speaker_cosine": 0.9999980926513672
+  }
+]
