@@ -1,5 +1,5 @@
 {
-  "best": "round-32",
+  "best": "round-33",
   "minimum_improvement_target_pct": 50,
   "measurements": [
     {
@@ -1053,6 +1053,37 @@
       "num_audio_rtf_samples": 1088,
       "parent_revision": "aff25aedc410e44b5717564eb3ce1190cb69629c",
       "utmos_mean": 3.2936151218326652,
+      "utmos_n": 1088
+    },
+    {
+      "label": "round-33",
+      "revision": "fc671b751f0d334d24dfeaeaa272c94de6a24360",
+      "yaml_sha256": "a6601f9691f9d9cae8bc16dc7c00dd4b36f2caee29ec0d6fd62cea4a2762cb00",
+      "change": "Fuse exact small-k codec ranking and sample directly from the packet noise table",
+      "parent": "round-32",
+      "improvement_pct": 39.32834495865072,
+      "matched_control": "control-frozen",
+      "instantaneous_peak_in_flight": 64,
+      "matched_improvement_pct": 41.637833821920864,
+      "request_throughput": 52.03591023727407,
+      "duration": 20.90863780491054,
+      "completed": 1088,
+      "failed": 0,
+      "timed_out_requests": 0,
+      "mean_audio_rtf": 0.2797489634645885,
+      "mean_audio_ttfp_ms": 660.5422666676425,
+      "audio_throughput": 233.17635732610844,
+      "seed_tts_content_error_mean": 0.021785406594141913,
+      "seed_tts_sim_mean": 0.8549329635468038,
+      "seed_tts_content_evaluated": 1088,
+      "seed_tts_sim_evaluated": 1088,
+      "quality_ok": true,
+      "p99_audio_rtf": 0.7852097938729757,
+      "p99_audio_ttfp_ms": 2194.6622084267437,
+      "mean_audio_duration_s": 4.481066176470588,
+      "num_audio_rtf_samples": 1088,
+      "parent_revision": "29e8e6d7c06145a1b8d0a00fd8821a6a74f386a4",
+      "utmos_mean": 3.2936880395692936,
       "utmos_n": 1088
     }
   ]

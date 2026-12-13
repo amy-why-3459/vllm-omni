@@ -1,0 +1,193 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_sample.py b/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_sample.py
+index f9c4e9fcd8..c67c412427 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_sample.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_talker_cuda_sample.py
+@@ -104,3 +104,28 @@ def test_cuda_codec_nucleus_matches_full_filter_and_draw(k, p):
+         assert torch.equal(out.view(torch.int32), expected.view(torch.int32))
+         assert torch.equal(tokens, (expected.softmax(-1) / noise).argmax(-1))
+         assert torch.equal(rng.get_state(), state)
++
++
++@pytest.mark.skipif(not torch.cuda.is_available() or torch.version.hip is not None, reason="NVIDIA CUDA")
++def test_cuda_packet_draw_preserves_nonfinite_thresholds_and_first_winning_id():
++    from vllm_omni.model_executor.models.minicpmo_4_5.ops.codec_nucleus import draw_frame_noise, filter_codec_nucleus
++
++    logits = torch.arange(64, device="cuda", dtype=torch.float32).repeat(4, 1)
++    logits[0, :17] = float("nan")
++    logits[1, :32] = float("nan")
++    logits[2, 1::3] = float("inf")
++    logits[3].fill_(-float("inf"))
++    threshold = logits.topk(25).values[:, -1:]
++    expected = logits.masked_fill(logits < threshold, -float("inf"))
++    result = filter_codec_nucleus(logits.clone(), 25, 0.85)
++    torch.testing.assert_close(result, expected, atol=0, rtol=0, equal_nan=True)
++
++    probabilities = torch.full_like(logits, 1 / logits.size(-1))
++    noise = torch.ones((3, *logits.shape), device=logits.device)
++    noise[1, 1, 25:28] = 0
++    noise[2, 2, 17:20] = float("nan")
++    cursor = torch.zeros((), device=logits.device, dtype=torch.long)
++    for frame in range(noise.size(0)):
++        cursor.fill_(frame)
++        expected_ids = (probabilities / noise[frame]).argmax(-1)
++        torch.testing.assert_close(draw_frame_noise(probabilities, noise, cursor), expected_ids, rtol=0, atol=0)
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py
+index 6ce81a471e..4df65dca9f 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py
+@@ -2375,7 +2375,10 @@ class MiniCPMO45OmniTTSForConditionalGeneration(nn.Module, SupportsPP):
+             if rows == 1:
+                 # Each request can override the checkpoint's top-k and top-p.
+                 # A single dynamic-k specialization covers the small-k nucleus path.
+-                _truncate_codec_logits(steps[0].zero_(), top_k=32, top_p=0.5)
++                from .ops.codec_nucleus import draw_frame_noise
++
++                scores = _truncate_codec_logits(torch.zeros_like(steps[0]), top_k=32, top_p=0.5)
++                draw_frame_noise(scores.softmax(-1), steps, torch.zeros((), dtype=torch.long, device=target))
+ 
+     kstep_continue_token_id = CONTINUE_TOKEN_ID
+ 
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/ops/codec_nucleus.py b/vllm_omni/model_executor/models/minicpmo_4_5/ops/codec_nucleus.py
+index 0f99e191a9..7f418501c4 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/ops/codec_nucleus.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/ops/codec_nucleus.py
+@@ -6,27 +6,35 @@ from vllm.triton_utils import tl, triton
+ 
+ 
+ @triton.jit(do_not_specialize=["k"])
+-def _build_sorted_logits(logits, top, ordered, invalid, vocab: tl.constexpr, k, block: tl.constexpr):
++def _build_sorted_logits(
++    logits, thresholds, ordered, invalid, vocab: tl.constexpr, k, block: tl.constexpr, top_width: tl.constexpr
++):
+     row = tl.program_id(0).to(tl.int64)
+     ids = tl.arange(0, block)
+     values = tl.load(logits + row * vocab + ids, ids < vocab, -float("inf"))
+-    kth = tl.load(top + row * k + k - 1)
++    # Torch descending topk orders NaNs before +inf. Keep the original kth
++    # value for the nonfinite-row fallback in the mask kernel.
++    nans = tl.sum((values != values).to(tl.int32), 0)
++    top = tl.topk(tl.where(values == values, values, float("inf")), top_width)
++    kth = tl.max(tl.where(tl.arange(0, top_width) == k - 1, top, -float("inf")), 0)
++    tl.store(thresholds + row, tl.where(nans >= k, float("nan"), kth))
+     higher_count = tl.sum(((ids < vocab) & (values > kth)).to(tl.int32), 0)
+     tied_count = tl.sum(((ids < vocab) & (values == kth)).to(tl.int32), 0)
+     higher = (ids >= vocab - higher_count) & (ids < vocab)
+-    ascending = tl.load(top + row * k + (vocab - 1 - ids), higher & (ids >= vocab - k), -float("inf"))
++    rank = tl.minimum(tl.maximum(vocab - 1 - ids, 0), top_width - 1)
++    ascending = tl.gather(top, rank, 0)
+     ranked = tl.where(higher, ascending, tl.where(ids >= vocab - higher_count - tied_count, kth, -float("inf")))
+     tl.store(ordered + row * vocab + ids, ranked, ids < vocab)
+     has_invalid = tl.sum(((ids < vocab) & ((values != values) | (values == float("inf")))).to(tl.int32), 0) > 0
+     tl.store(invalid + row, has_invalid | (tl.max(values, 0) == -float("inf")))
+ 
+ 
+-@triton.jit(do_not_specialize=["k"])
+-def _mask_nucleus(logits, top, ordered, cumulative, invalid, tail, vocab: tl.constexpr, k, block: tl.constexpr):
++@triton.jit
++def _mask_nucleus(logits, thresholds, ordered, cumulative, invalid, tail, vocab: tl.constexpr, block: tl.constexpr):
+     row = tl.program_id(0).to(tl.int64)
+     ids = tl.arange(0, block)
+     values = tl.load(logits + row * vocab + ids, ids < vocab, -float("inf"))
+-    kth = tl.load(top + row * k + k - 1)
++    kth = tl.load(thresholds + row)
+     ranked = tl.load(ordered + row * vocab + ids, ids < vocab, -float("inf"))
+     cdf = tl.load(cumulative + row * vocab + ids, ids < vocab, 0)
+     discarded = (ids < vocab - 1) & (cdf <= tail)
+@@ -41,11 +49,37 @@ def _mask_nucleus(logits, top, ordered, cumulative, invalid, tail, vocab: tl.con
+ 
+ def filter_codec_nucleus(logits: torch.Tensor, k: int, p: float) -> torch.Tensor:
+     rows, vocab = logits.shape
+-    top = torch.topk(logits, k, dim=-1).values
++    if not 0 < k <= vocab:
++        raise ValueError("k must fit the codec vocabulary")
++    thresholds = logits.new_empty(rows)
+     ordered = torch.empty_like(logits)
+     invalid = torch.empty(rows, device=logits.device, dtype=torch.bool)
+     block = triton.next_power_of_2(vocab)
+-    _build_sorted_logits[(rows,)](logits, top, ordered, invalid, vocab, k, block, num_warps=8)
++    top_width = min(block, max(32, triton.next_power_of_2(k)))
++    _build_sorted_logits[(rows,)](logits, thresholds, ordered, invalid, vocab, k, block, top_width, num_warps=8)
+     cumulative = ordered.softmax(-1).cumsum(-1)
+-    _mask_nucleus[(rows,)](logits, top, ordered, cumulative, invalid, 1.0 - p, vocab, k, block, num_warps=8)
++    _mask_nucleus[(rows,)](logits, thresholds, ordered, cumulative, invalid, 1.0 - p, vocab, block, num_warps=8)
+     return logits
++
++
++@triton.jit
++def _draw_frame_noise(probabilities, noise, cursor, output, vocab: tl.constexpr, block: tl.constexpr):
++    row = tl.program_id(0).to(tl.int64)
++    ids = tl.arange(0, block)
++    frame = tl.load(cursor)
++    prob = tl.load(probabilities + row * vocab + ids, ids < vocab, other=0.0)
++    sample = tl.load(noise + (frame * tl.num_programs(0) + row) * vocab + ids, ids < vocab, other=1.0)
++    scores = tl.div_rn(prob, sample)
++    # Torch argmax returns the first NaN, otherwise the first maximum.
++    nan_index = tl.min(tl.where((ids < vocab) & (scores != scores), ids, vocab), 0)
++    maximum = tl.max(tl.where((ids < vocab) & (scores == scores), scores, -float("inf")), 0)
++    winner = tl.min(tl.where((ids < vocab) & (scores == maximum), ids, vocab), 0)
++    tl.store(output + row, tl.where(nan_index < vocab, nan_index, winner))
++
++
++def draw_frame_noise(probabilities: torch.Tensor, noise: torch.Tensor, cursor: torch.Tensor) -> torch.Tensor:
++    """Draw from contiguous FP32 probabilities using the selected row of the packet's noise table."""
++    rows, vocab = probabilities.shape
++    output = torch.empty(rows, device=probabilities.device, dtype=torch.long)
++    _draw_frame_noise[(rows,)](probabilities, noise, cursor, output, vocab, triton.next_power_of_2(vocab), num_warps=8)
++    return output
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_frame_io.py b/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_frame_io.py
+index 1dab9e3ff8..a11d772a1a 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_frame_io.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_frame_io.py
+@@ -108,7 +108,7 @@ def upload_frame(
+             (narrow.positions, metadata.slot_mapping, metadata.seq_lens),
+             source,
+             target,
+-            write_noise=first,
++            write_noise=first and source is not target,
+         )
+         first = False
+ 
+@@ -212,9 +212,7 @@ def warmup_frame_io(
+         positions = torch.zeros((rows, frames), dtype=torch.long, device=device)
+         lengths = torch.ones_like(positions, dtype=torch.int32)
+         outputs = tuple(value.new_empty((rows,)) for value in (positions, positions, lengths))
+-        _upload_group(
+-            cursor, (positions, positions, lengths), outputs, noise, torch.empty_like(noise[:1]), write_noise=True
+-        )
++        _upload_group(cursor, (positions, positions, lengths), outputs, noise, noise, write_noise=False)
+         state.advance(state.last_tokens.clone(), 0, eos)
+         hidden = torch.zeros((rows, hidden_size), dtype=dtype, device=device)
+         stop = hidden.new_zeros((rows, 2))
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py b/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py
+index e292eb9c02..4dea032b76 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/talker_codec_sample.py
+@@ -574,7 +574,14 @@ class TalkerCudaKStepState:
+         if batched_noise:
+             assert self.exponential_noise is not None
+             scores = scores if len(groups) == 1 else torch.cat(filtered)
+-            sampled_ids = (scores.softmax(dim=-1) / self.exponential_noise[frame]).argmax(dim=-1)
++            probabilities = scores.softmax(dim=-1)
++            cursor = getattr(self, "_replay_cursor", None)
++            if cursor is None:
++                sampled_ids = (probabilities / self.exponential_noise[frame]).argmax(dim=-1)
++            else:
++                from .ops.codec_nucleus import draw_frame_noise
++
++                sampled_ids = draw_frame_noise(probabilities, self.exponential_noise, cursor)
+             return self.advance(sampled_ids, frame, eos_token_id)
+ 
+         sampled = []
+diff --git a/vllm_omni/worker/talker_cuda_graph.py b/vllm_omni/worker/talker_cuda_graph.py
+index ab66b0e96e..186ed20878 100644
+--- a/vllm_omni/worker/talker_cuda_graph.py
++++ b/vllm_omni/worker/talker_cuda_graph.py
+@@ -412,7 +412,7 @@ def _run_cuda_framewise_step(
+             tokens=workspace.tokens[:1].clone(),
+             emits=workspace.emits[:1].clone(),
+             stops=workspace.stops[:1].clone(),
+-            exponential_noise=workspace.exponential_noise[:1].clone(),
++            exponential_noise=workspace.exponential_noise,
+         )
+         mini._native_prelude_eos = workspace._native_prelude_eos
+         mini._replay_cursor = torch.zeros((), dtype=torch.long, device=narrow.inputs_embeds.device)

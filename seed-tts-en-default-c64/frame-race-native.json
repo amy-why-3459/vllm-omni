@@ -1,0 +1,68 @@
+{
+  "warm": {
+    "_build_sorted_logits": 1,
+    "_mask_nucleus": 1,
+    "_upload_frame": 1,
+    "_collect_frame": 1,
+    "_advance_codec_frame": 1,
+    "_draw_frame_noise": 1
+  },
+  "cases": [
+    {
+      "rows": 1,
+      "top_k": 1,
+      "top_p": 0.45,
+      "specializations": {
+        "_build_sorted_logits": 1,
+        "_mask_nucleus": 1,
+        "_upload_frame": 1,
+        "_collect_frame": 1,
+        "_advance_codec_frame": 1,
+        "_draw_frame_noise": 1
+      },
+      "logits_and_draw_exact": true
+    },
+    {
+      "rows": 17,
+      "top_k": 25,
+      "top_p": 0.85,
+      "specializations": {
+        "_build_sorted_logits": 1,
+        "_mask_nucleus": 1,
+        "_upload_frame": 1,
+        "_collect_frame": 1,
+        "_advance_codec_frame": 1,
+        "_draw_frame_noise": 1
+      },
+      "logits_and_draw_exact": true
+    },
+    {
+      "rows": 64,
+      "top_k": 32,
+      "top_p": 0.9,
+      "specializations": {
+        "_build_sorted_logits": 1,
+        "_mask_nucleus": 1,
+        "_upload_frame": 1,
+        "_collect_frame": 1,
+        "_advance_codec_frame": 1,
+        "_draw_frame_noise": 1
+      },
+      "logits_and_draw_exact": true
+    },
+    {
+      "rows": 33,
+      "top_k": 3,
+      "top_p": 0.25,
+      "specializations": {
+        "_build_sorted_logits": 1,
+        "_mask_nucleus": 1,
+        "_upload_frame": 1,
+        "_collect_frame": 1,
+        "_advance_codec_frame": 1,
+        "_draw_frame_noise": 1
+      },
+      "logits_and_draw_exact": true
+    }
+  ]
+}
