@@ -14,4 +14,4 @@ Each folder contains the first request in the ordered English manifest, “Get t
 | Singleton reference encoding | [WAV](f14/utterance.wav) | [Record](f14/record.json) |
 | Wider Conformer continuation graphs | [WAV](f15/utterance.wav) | [Record](f15/record.json) |
 | Fifty-frame acoustic reference window | [WAV](f16/utterance.wav) | [Record](f16/record.json) |
-| Fifty mel frames of generated attention history | [WAV](f17/utterance.wav) | [Record](f17/record.json) |
+| Fifty-mel-frame flow cache suffix | [WAV](f17/utterance.wav) | [Record](f17/record.json) |
