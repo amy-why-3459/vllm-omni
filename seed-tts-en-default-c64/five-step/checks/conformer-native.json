@@ -1,0 +1,118 @@
+{
+  "packed_layers": 10,
+  "observations": [
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    },
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    },
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    },
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    },
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    },
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    },
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    },
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    },
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    },
+    {
+      "dtype": "torch.float32",
+      "same": true,
+      "inference": false,
+      "autocast": true,
+      "packed": true
+    }
+  ],
+  "errors": [
+    {
+      "relative_l2": 0.0009384623845107853,
+      "cache_max_error": 0.0
+    },
+    {
+      "relative_l2": 0.0008980566635727882,
+      "cache_max_error": 0.0
+    },
+    {
+      "relative_l2": 0.0007503311499021947,
+      "cache_max_error": 0.0
+    },
+    {
+      "relative_l2": 0.0007937756599858403,
+      "cache_max_error": 0.0
+    },
+    {
+      "relative_l2": 0.0007898716139607131,
+      "cache_max_error": 0.0
+    },
+    {
+      "relative_l2": 0.0008275523432530463,
+      "cache_max_error": 0.0
+    },
+    {
+      "relative_l2": 0.0009620061609894037,
+      "cache_max_error": 0.0
+    },
+    {
+      "relative_l2": 0.0005995503743179142,
+      "cache_max_error": 0.0
+    },
+    {
+      "relative_l2": 0.000539042055606842,
+      "cache_max_error": 0.0
+    },
+    {
+      "relative_l2": 0.0004486165416892618,
+      "cache_max_error": 0.0
+    }
+  ],
+  "waveforms": 4
+}
