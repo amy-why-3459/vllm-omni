@@ -1,0 +1,9 @@
+# Timed streaming audio samples
+
+Each folder contains the first request in the ordered English manifest, “Get the trust fund to the bank early.” The complete WAV is the saved utterance scored in the timed run. Each chunk WAV contains the actual PCM slice of one streaming packet with a regenerated header. The record lists the request ID, reference, server revision, arrival times and PCM hashes.
+
+| Service revision | Full utterance | Packet boundaries and reference |
+|---|---|---|
+| PR-free baseline | [WAV](before/utterance.wav) | [Record](before/record.json) |
+| Previous five-step PR head | [WAV](after/utterance.wav) | [Record](after/record.json) |
+| FP16 reference encoders | [WAV](f01/utterance.wav) | [Record](f01/record.json) |
