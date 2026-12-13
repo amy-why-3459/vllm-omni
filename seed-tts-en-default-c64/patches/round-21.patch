@@ -1,0 +1,13 @@
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 376a0fa55f..6e93ee1808 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -177,7 +177,7 @@ platforms:
+       connector_of_shared_memory:
+         extra:
+           # Seed-TTS tuning; retain shared connector options on every platform.
+-          token2wav_n_timesteps: 3
++          token2wav_n_timesteps: 2
+           hift_graph_continuation_frames: [3, 43]
+           hift_graph_capture_batch_sizes: [1, 2, 4, 8, 16]
+           token2wav_spk_cpu_reference: false

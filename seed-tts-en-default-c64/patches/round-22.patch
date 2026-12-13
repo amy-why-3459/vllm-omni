@@ -1,0 +1,106 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_reference_audio_graph.py b/tests/model_executor/models/minicpmo_4_5/test_reference_audio_graph.py
+index faab9c1b0f..e6055e3be5 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_reference_audio_graph.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_reference_audio_graph.py
+@@ -274,3 +274,27 @@ def test_batch_retries_an_unavailable_prefetched_reference(mocker):
+     assert set(backend._prompt_features) == set(keys)
+     assert core._prepare_prompt.call_args_list[1].kwargs["cpu_features"] is large
+     backend._reference_frontend_workers.shutdown()
++
++
++@pytest.mark.cpu
++@pytest.mark.parametrize(("limit", "expected"), [(4, [1, 2, 3, 4]), (8, [1, 2, 3, 8]), (1, [])])
++def test_normalized_speaker_warmup_respects_graph_capacity(mocker, limit, expected):
++    from vllm_omni.model_executor.models.minicpmo_4_5.code2wav import reference_dsp
++    from vllm_omni.model_executor.models.minicpmo_4_5.code2wav.token2wav import BatchedToken2Wav
++
++    speaker = mocker.Mock(spec=SpeakerCudaGraph)
++    speaker.graph = SimpleNamespace(max_graphs=4, min_capture_calls=2, get_cumulative_stats=lambda: {})
++    core = SimpleNamespace(_spk_model=speaker)
++    device = torch.device("cuda")
++    backend = SimpleNamespace(speech_window=SimpleNamespace(device=device), _token2wav=SimpleNamespace(_core=core))
++    shapes = []
++
++    def extract(waves, target):
++        assert target == device and all(w.shape == (144000,) for w in waves)
++        shapes.append(len(waves))
++        return None, None, len(waves), None
++
++    mocker.patch.object(reference_dsp, "reference_dsp_24k", side_effect=extract)
++    BatchedToken2Wav.warm_reference_speaker(backend, samples=144000, max_rows=limit)
++    assert shapes == expected
++    assert speaker.encode_batch.call_args_list == [mocker.call(n) for n in expected for _ in range(2)]
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 376a0fa55f..38964cb2be 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -184,6 +184,7 @@ platforms:
+           token2wav_spk_cuda_graph: true
+           token2wav_s3_cuda_graph: true
+           token2wav_precapture_reference_tokenizer: true
++          token2wav_precapture_reference_speaker: true
+           ref_setup_batch_size: 4
+           token2wav_float16: true
+           hift_cuda_fp16_convolutions: true
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+index e4200177be..2b7bd22fb2 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+@@ -1021,6 +1021,33 @@ class BatchedToken2Wav(nn.Module):
+                         torch.cuda.current_stream(device).wait_stream(stream)
+         logger.info("MiniCPM-o reference tokenizer warmup: %s", tokenizer.graph.get_cumulative_stats())
+ 
++    @torch.inference_mode()
++    def warm_reference_speaker(self, *, samples: int, max_rows: int) -> None:
++        """Capture CAM++ batches used by the normalized CUDA reference frontend."""
++        from .reference_audio_graph import SpeakerCudaGraph
++        from .reference_dsp import reference_dsp_24k
++
++        device = self.speech_window.device
++        speaker = self._token2wav._core._spk_model
++        if (
++            device.type != "cuda"
++            or torch.version.hip is not None
++            or not isinstance(speaker, SpeakerCudaGraph)
++            or not 1920 <= samples <= 30 * 24000
++            or max_rows < 2
++        ):
++            return
++        capacity = min(speaker.graph.max_graphs, max_rows)
++        if not capacity:
++            return
++        waveform = torch.zeros(samples, device="cpu", dtype=torch.float32)
++        with _autocast_disabled(device):
++            for rows in (*range(1, capacity), max_rows):
++                _, _, features, _ = reference_dsp_24k([waveform] * rows, device)
++                for _ in range(speaker.graph.min_capture_calls):
++                    speaker.encode_batch(features)
++        logger.info("MiniCPM-o normalized speaker warmup: %s", speaker.graph.get_cumulative_stats())
++
+     def prepare_prompt_batch(self, keys: list[tuple[str, str]], maximum: int) -> None:
+         """Populate the existing prompt cache using equal-shape CUDA reference batches."""
+         from vllm_omni.model_executor.models.step_audio2.step_audio2_token2wav import _S3_MAX_FRAMES, _h2d_async
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+index cc761add7f..470d41c7da 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+@@ -560,6 +560,7 @@ class MiniCPMO45Code2Wav(nn.Module):
+         if self._min_batch_size < 1:
+             raise ValueError("MiniCPM-o Code2Wav code2wav_min_batch_size must be >= 1")
+         self._warm_reference_tokenizer = read_bool_flag(extra, "token2wav_precapture_reference_tokenizer", False)
++        self._warm_reference_speaker = read_bool_flag(extra, "token2wav_precapture_reference_speaker", False)
+         self._ref_setup_batch_size = int(extra.get("ref_setup_batch_size", 1))
+         if self._ref_setup_batch_size < 1:
+             raise ValueError("ref_setup_batch_size must be positive")
+@@ -2233,6 +2234,11 @@ class MiniCPMO45Code2Wav(nn.Module):
+             return True
+ 
+         precapture("HiFT", backend.precapture_hift)
++        if getattr(self, "_warm_reference_speaker", False):
++            backend.warm_reference_speaker(
++                samples=max(1, int(self._ref_max_seconds * _REF_TARGET_SAMPLE_RATE)),
++                max_rows=self._ref_setup_batch_size,
++            )
+         if getattr(self, "_default_prompt_missing", False):
+             logger.info(
+                 "MiniCPM-o Code2Wav: no bundled default prompt audio; skipping default-voice graph precapture",

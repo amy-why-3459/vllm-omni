@@ -1,0 +1,15 @@
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 376a0fa55f..96d33d9e99 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -247,8 +247,8 @@ platforms:
+           ar_prefill_admission_min_batch: 4
+           ar_prefill_admission_max_wait_ms: 100
+       - stage_id: 2
+-        num_replicas: 2
+-        devices: "0,0"
++        num_replicas: 3
++        devices: "0,0,0"
+         gpu_memory_utilization: 0.15
+         max_num_seqs: 64
+         additional_config:
