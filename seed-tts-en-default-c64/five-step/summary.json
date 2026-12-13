@@ -93,6 +93,44 @@
       "request_peak_gib": 64.59161376953125,
       "retained": true,
       "parent": "de19cd0e2d4252d79a2f1d572701a0d313b0b8cf"
+    },
+    {
+      "mean_audio_rtf": 0.3382455350884728,
+      "p99_audio_rtf": 1.1068659712897169,
+      "mean_audio_ttfp_ms": 744.2722292599843,
+      "p99_audio_ttfp_ms": 2741.3563718460496,
+      "request_throughput": 43.297667411194695,
+      "mean_audio_duration_s": 4.485294117647059,
+      "seed_tts_content_error_mean": 0.02255042406291325,
+      "seed_tts_sim_mean": 0.8656133829670793,
+      "completed": 1088,
+      "failed": 0,
+      "label": "f04",
+      "revision": "82a4d2045b9b5bfc74edfd90a0b317cf871ee51a",
+      "deploy_sha256": "f2037cc38232f2182935b5262e14e3fe74e4b65be74b8836a6b203022b4d6233",
+      "utmos": 3.3646522983908653,
+      "request_peak_gib": 63.37872314453125,
+      "retained": true,
+      "parent": "7451497563f30931a359fdb61e0f558498cd8b5d"
+    },
+    {
+      "mean_audio_rtf": 0.3271213580845045,
+      "p99_audio_rtf": 0.9725279109098197,
+      "mean_audio_ttfp_ms": 704.8925426583189,
+      "p99_audio_ttfp_ms": 2422.582332957536,
+      "request_throughput": 44.630562918272815,
+      "mean_audio_duration_s": 4.4819852941176475,
+      "seed_tts_content_error_mean": 0.023123106333665374,
+      "seed_tts_sim_mean": 0.8658379989073557,
+      "completed": 1088,
+      "failed": 0,
+      "label": "f05",
+      "revision": "98fc56ca3ae8cbd8bd21c6d56b6a4b7a94b8b9e1",
+      "deploy_sha256": "ce87ef8cec962b081ef58362dd91990ab9b8d15b73cebb69529577e3dfbc72a3",
+      "utmos": 3.364661925855805,
+      "request_peak_gib": 67.33184814453125,
+      "retained": true,
+      "parent": "82a4d2045b9b5bfc74edfd90a0b317cf871ee51a"
     }
   ]
 }
