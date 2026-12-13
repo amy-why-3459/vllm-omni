@@ -7,3 +7,4 @@ Each folder contains the first request in the ordered English manifest, “Get t
 | PR-free baseline | [WAV](before/utterance.wav) | [Record](before/record.json) |
 | Previous five-step PR head | [WAV](after/utterance.wav) | [Record](after/record.json) |
 | FP16 reference encoders | [WAV](f01/utterance.wav) | [Record](f01/record.json) |
+| CFM final packet graph width | [WAV](f03/utterance.wav) | [Record](f03/record.json) |
