@@ -1,0 +1,220 @@
+diff --git a/tests/model_executor/models/minicpmo_4_5/test_reference_audio_graph.py b/tests/model_executor/models/minicpmo_4_5/test_reference_audio_graph.py
+index faab9c1b0f..4c67614b22 100644
+--- a/tests/model_executor/models/minicpmo_4_5/test_reference_audio_graph.py
++++ b/tests/model_executor/models/minicpmo_4_5/test_reference_audio_graph.py
+@@ -97,6 +97,40 @@ def _reference(tokenizer, mels, lengths):
+     return tokenizer.quantizer.encode(hidden), lengths
+ 
+ 
++@hardware_test(res={"cuda": "L4"}, num_cards=1)
++@pytest.mark.skipif(not torch.cuda.is_available() or torch.version.hip is not None, reason="NVIDIA CUDA graphs")
++@torch.inference_mode()
++def test_joint_reference_graph_replays_owned_tokens_speaker_and_prompt():
++    from vllm_omni.model_executor.models.minicpmo_4_5.code2wav.reference_audio_graph import NormalizedReferenceCudaGraph
++    from vllm_omni.model_executor.models.minicpmo_4_5.code2wav.reference_dsp import reference_dsp_waveforms
++
++    device = torch.device("cuda:0")
++    cfg = _config()
++    speaker = SpeakerCudaGraph(CampplusTorch(_Speaker(), device), cfg)
++    tokenizer = S3CudaGraph(_tokenizer(device), cfg)
++    combined = NormalizedReferenceCudaGraph(tokenizer, speaker, 24000, 2)
++    assert combined.accepts(2, 24000)
++    assert not combined.accepts(2, 12000) and not combined.accepts(3, 24000)
++    wave = torch.randn(2, 24000, device=device)
++    saved = []
++    for offset in (0, 70, 130):
++        samples = wave.roll(offset, dims=1)
++        mel, lengths, fbank, prompt = reference_dsp_waveforms(samples)
++        codes, _ = tokenizer(mel, lengths)
++        embedding = speaker.encode_batch(fbank)
++        other = torch.cuda.Stream(device=device)
++        other.wait_stream(torch.cuda.current_stream(device))
++        with torch.cuda.stream(other):
++            got = combined(samples)
++        torch.cuda.current_stream(device).wait_stream(other)
++        saved.append((got, (codes.clone(), embedding.clone(), prompt.clone())))
++    assert combined.graph.get_cumulative_stats()["graph_hits"] >= 1
++    assert combined.graph.get_cumulative_stats()["num_graphs"] == 1
++    for got, expected in saved:
++        for actual, reference in zip(got, expected, strict=True):
++            torch.testing.assert_close(actual, reference)
++
++
+ @pytest.mark.cpu
+ @pytest.mark.parametrize("core_device", ["cpu", "cuda"])
+ def test_facade_preserves_cpu_tokenizer(core_device, mocker):
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 376a0fa55f..5e6eaf50dc 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -184,6 +184,7 @@ platforms:
+           token2wav_spk_cuda_graph: true
+           token2wav_s3_cuda_graph: true
+           token2wav_precapture_reference_tokenizer: true
++          token2wav_capture_reference_frontend: true
+           ref_setup_batch_size: 4
+           token2wav_float16: true
+           hift_cuda_fp16_convolutions: true
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/reference_audio_graph.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/reference_audio_graph.py
+index d30e5b3229..fa9e432329 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/reference_audio_graph.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/reference_audio_graph.py
+@@ -139,3 +139,67 @@ class S3CudaGraph:
+             return self.tokenizer.quantizer.encode(hidden), code_lengths
+         packed = self.graph(mels, lengths)
+         return packed[:, :-1], packed[:, -1].to(lengths.dtype)
++
++
++class NormalizedReferenceCudaGraph:
++    """Capture 24 kHz feature extraction, S3 and CAM++ for a fixed input duration."""
++
++    def __init__(self, tokenizer: S3CudaGraph, speaker: SpeakerCudaGraph, samples: int, max_rows: int):
++        self.tokenizer = tokenizer.tokenizer
++        self.speaker = speaker.speaker.model
++        self.samples = samples
++        self.max_rows = min(4, max_rows)
++        self.policy = _precision_policy()
++        self._layout: tuple[int, int, int, torch.dtype, torch.dtype] | None = None
++        self._replay_stream = torch.cuda.Stream(device=speaker.device)
++        self._feature_stream = torch.cuda.Stream(device=speaker.device)
++        self.graph = EncoderCudaGraph(self._forward, tokenizer.graph.vllm_config, max_graphs=self.max_rows)
++
++    def accepts(self, rows: int, samples: int) -> bool:
++        return (
++            1 <= rows <= self.max_rows
++            and samples == self.samples
++            and not torch.is_autocast_enabled("cuda")
++            and self.policy == _precision_policy()
++        )
++
++    def _forward(self, wave: torch.Tensor) -> torch.Tensor:
++        from .reference_dsp import reference_dsp_waveforms
++
++        mel, lengths, features, prompt = reference_dsp_waveforms(wave)
++        caller = torch.cuda.current_stream(wave.device)
++        stream = self._feature_stream
++        stream.wait_stream(caller)
++        mel.record_stream(stream)
++        lengths.record_stream(stream)
++        with torch.cuda.stream(stream):
++            hidden, _ = self.tokenizer.encoder(mel, lengths)
++            codes = self.tokenizer.quantizer.encode(hidden)
++        codes.record_stream(caller)
++        embeddings = self.speaker(features)
++        caller.wait_stream(stream)
++        self._layout = (codes.shape[1], embeddings.shape[1], prompt.shape[2], codes.dtype, embeddings.dtype)
++        # S3 codebook indices are exactly representable in FP32. The graph
++        # manager returns an owned packed output even when a later call replays.
++        return torch.cat((codes.float(), embeddings, prompt.flatten(1)), dim=1)
++
++    @torch.inference_mode()
++    def __call__(self, wave: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
++        # Startup and serving can enter on different streams. EncoderCudaGraph
++        # keys its captures by stream, so give this frontend one replay stream.
++        caller = torch.cuda.current_stream(wave.device)
++        stream = self._replay_stream
++        stream.wait_stream(caller)
++        wave.record_stream(stream)
++        with torch.cuda.stream(stream):
++            packed = self.graph(wave)
++        packed.record_stream(caller)
++        caller.wait_stream(stream)
++        assert self._layout is not None
++        token_count, embed_size, mel_bins, code_dtype, embed_dtype = self._layout
++        end = token_count + embed_size
++        return (
++            packed[:, :token_count].to(code_dtype),
++            packed[:, token_count:end].to(embed_dtype),
++            packed[:, end:].reshape(wave.shape[0], -1, mel_bins),
++        )
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/reference_dsp.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/reference_dsp.py
+index bf8b5467c0..3c3a2d9ffa 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/reference_dsp.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/reference_dsp.py
+@@ -58,7 +58,12 @@ def _reference_constants(device):
+ 
+ 
+ def reference_dsp_24k(waves, device):
+-    wave = _h2d_async(torch.stack(waves), device)
++    return reference_dsp_waveforms(_h2d_async(torch.stack(waves), device))
++
++
++def reference_dsp_waveforms(wave):
++    """Extract equally long normalized reference features from a device batch."""
++    device = wave.device
+     kernel, width, mel_filter, window, povey, kaldi_filter = _reference_constants(device)
+     rows, samples = wave.shape
+     out_length = (samples * 2 + 2) // 3
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+index e4200177be..287f59201d 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/code2wav/token2wav.py
+@@ -567,6 +567,7 @@ class BatchedToken2Wav(nn.Module):
+             )
+         encoder_cfg = dict(chunk_encoder_graph_config or {})
+         connector = connector_config or {}
++        self._capture_reference_frontend = bool(connector.get("token2wav_capture_reference_frontend", False))
+         self._acoustic_reference_frames = int(connector.get("flow_reference_max_codec_frames", 0))
+         if self._acoustic_reference_frames < 0:
+             raise ValueError("flow_reference_max_codec_frames must be nonnegative")
+@@ -981,6 +982,8 @@ class BatchedToken2Wav(nn.Module):
+         return cached
+ 
+     def _prepare_normalized_cuda_references(self, keys):
++        from vllm_omni.model_executor.models.step_audio2.step_audio2_token2wav import _h2d_async
++
+         from .reference_dsp import read_normalized_references, reference_dsp_24k
+ 
+         device = self.speech_window.device
+@@ -990,6 +993,12 @@ class BatchedToken2Wav(nn.Module):
+         waves = read_normalized_references(keys)
+         if waves is None:
+             return False
++        combined = getattr(self, "_normalized_reference_graph", None)
++        if combined is not None and combined.accepts(len(waves), waves[0].numel()):
++            wave = _h2d_async(torch.stack(waves), device)
++            codes, embeddings, prompt = combined(wave)
++            self._store_batched_references(keys, codes, embeddings, prompt, core.flow.up_rate)
++            return True
+         mel, lengths, speaker, prompt = reference_dsp_24k(waves, device)
+         codes, _, stream = core._s3_cuda_graph.submit(mel, lengths)
+         embeddings = core._spk_model.encode_batch(speaker)
+@@ -1004,7 +1013,7 @@ class BatchedToken2Wav(nn.Module):
+         device = self.speech_window.device
+         if device.type != "cuda" or torch.version.hip is not None or max_rows < 2 or not 1920 <= samples <= 30 * 24000:
+             return
+-        from .reference_audio_graph import SpeakerCudaGraph
++        from .reference_audio_graph import NormalizedReferenceCudaGraph, SpeakerCudaGraph
+         from .reference_dsp import reference_dsp_24k
+ 
+         core = self._token2wav._core
+@@ -1013,6 +1022,15 @@ class BatchedToken2Wav(nn.Module):
+             return
+         waveform = torch.zeros(samples, device="cpu", dtype=torch.float32)
+         with _autocast_disabled(device):
++            if getattr(self, "_capture_reference_frontend", False):
++                combined = NormalizedReferenceCudaGraph(tokenizer, core._spk_model, samples, max_rows)
++                for rows in range(1, combined.max_rows + 1):
++                    batch = torch.zeros((rows, samples), dtype=torch.float32, device=device)
++                    for _ in range(combined.graph.min_capture_calls):
++                        combined(batch)
++                self._normalized_reference_graph = combined
++                logger.info("MiniCPM-o joint reference frontend warmup: %s", combined.graph.get_cumulative_stats())
++                return
+             for rows in (1, max_rows):
+                 mels, lengths, _, _ = reference_dsp_24k([waveform] * rows, device)
+                 for _ in range(tokenizer.graph.min_capture_calls):
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+index cc761add7f..b6e7c4f30e 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_code2wav.py
+@@ -449,6 +449,9 @@ class MiniCPMO45Code2Wav(nn.Module):
+         # The holder's prompt features, to check its setup is still cached.
+         self._prefetch_setup_features: PromptFeatures | None = None
+         self._connector_config = {
++            "token2wav_capture_reference_frontend": read_bool_flag(
++                extra, "token2wav_capture_reference_frontend", False
++            ),
+             "flow_reference_max_codec_frames": int(extra.get("flow_reference_max_codec_frames", 0)),
+             "codec_chunk_frames": int(extra.get("codec_chunk_frames", 25)),
+             "initial_codec_chunk_frames": int(extra.get("initial_codec_chunk_frames", 0)),

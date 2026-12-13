@@ -1,0 +1,267 @@
+diff --git a/tests/worker/test_talker_cuda_graph.py b/tests/worker/test_talker_cuda_graph.py
+index 35d84a91bf..ad36db3be0 100644
+--- a/tests/worker/test_talker_cuda_graph.py
++++ b/tests/worker/test_talker_cuda_graph.py
+@@ -398,3 +398,49 @@ def test_fused_rejects_invalid_frame_count_without_advancing_state():
+             state.advance, state_key="invalid", snapshot=state.snapshot, restore=state.restore, framewise=True
+         )
+     state.assert_matches(initial)
++
++
++@pytest.mark.cpu
++@pytest.mark.parametrize(("length", "expected"), [(1, 128), (129, 256), (257, 512), (513, 4096), (4097, 8192)])
++def test_short_paged_decode_specializes_only_bounded_graphs(length, expected):
++    from vllm_omni.worker.talker_cuda_graph import _graph_seq_bound
++
++    assert _graph_seq_bound(length, short_decode=True) == expected
++    assert _graph_seq_bound(length) >= max(4096, length)
++
++
++@hardware_test(res={"cuda": "L4"}, num_cards=1)
++@pytest.mark.skipif(not torch.cuda.is_available() or torch.version.hip is not None, reason="CUDA required")
++def test_short_paged_decode_reads_strided_projection_and_shuffled_pages():
++    from vllm_omni.model_executor.models.minicpmo_4_5.ops.talker_paged_decode import _forward
++
++    rows, heads, dim, page = 16, 12, 64, 32
++    torch.manual_seed(42)
++    query = torch.randn(rows, 3, heads, dim, device="cuda", dtype=torch.bfloat16)[:, 0]
++    output = torch.empty_like(query)
++    cache = torch.randn(rows * 4, page, heads, 2 * dim, device="cuda", dtype=query.dtype).transpose(1, 2)
++    table = torch.randperm(rows * 4, device="cuda", dtype=torch.int32).reshape(rows, 4)
++    lengths = torch.arange(rows, device="cuda", dtype=torch.int32) * 8
++    meta = SimpleNamespace(block_table=table, seq_lens=lengths, _minicpm_paged_decode_bound=128)
++
++    def native(*args):
++        raise AssertionError("expected short paged decoding")
++
++    def run():
++        return _forward(native, dim**-0.5, None, query, None, None, cache, meta, output)
++
++    run()
++    graph = torch.cuda.CUDAGraph()
++    with torch.cuda.graph(graph):
++        run()
++    query.neg_()
++    graph.replay()
++    for row, length in enumerate(lengths.tolist()):
++        if length:
++            entries = cache[table[row].long()].transpose(0, 1).reshape(heads, 4 * page, 2 * dim)[:, :length].float()
++            key, value = entries.split(dim, dim=-1)
++            scores = (key * query[row].float().unsqueeze(1)).sum(-1) * dim**-0.5
++            expected = (scores.softmax(-1).unsqueeze(-1) * value).sum(1)
++        else:
++            expected = torch.zeros_like(query[row]).float()
++        torch.testing.assert_close(output[row].float(), expected, atol=0.004, rtol=0.005)
+diff --git a/vllm_omni/deploy/minicpmo_4_5.yaml b/vllm_omni/deploy/minicpmo_4_5.yaml
+index 376a0fa55f..5164d09e66 100644
+--- a/vllm_omni/deploy/minicpmo_4_5.yaml
++++ b/vllm_omni/deploy/minicpmo_4_5.yaml
+@@ -246,6 +246,7 @@ platforms:
+         additional_config:
+           ar_prefill_admission_min_batch: 4
+           ar_prefill_admission_max_wait_ms: 100
++          minicpmo_talker_paged_attention: true
+       - stage_id: 2
+         num_replicas: 2
+         devices: "0,0"
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py
+index 08ac4bba74..75b8ed1f7a 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py
+@@ -1518,6 +1518,14 @@ class MiniCPMO45OmniTTSForConditionalGeneration(nn.Module, SupportsPP):
+         self.head_code = nn.ModuleList(
+             [nn.Linear(int(cfg.hidden_size), int(cfg.num_audio_tokens), bias=False) for _ in range(int(cfg.num_vq))]
+         )
++        if (
++            current_omni_platform.is_cuda()
++            and torch.version.hip is None
++            and (self.vllm_config.additional_config or {}).get("minicpmo_talker_paged_attention") is True
++        ):
++            from .ops.talker_paged_decode import enable_short_paged_decode
++
++            enable_short_paged_decode(self.tts_model)
+         self.make_empty_intermediate_tensors = self.tts_model.make_empty_intermediate_tensors
+ 
+     def _boundary_embeddings(self) -> torch.Tensor:
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_paged_decode.py b/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_paged_decode.py
+new file mode 100644
+index 0000000000..dde2198927
+--- /dev/null
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_paged_decode.py
+@@ -0,0 +1,128 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
++"""Single-query full attention for short MiniCPM-o Talker decoding steps."""
++
++from functools import partial
++
++import torch
++from vllm.logger import init_logger
++from vllm.triton_utils import tl, triton
++
++logger = init_logger(__name__)
++
++
++@triton.jit
++def _paged_decode(
++    query,
++    cache,
++    table,
++    lengths,
++    out,
++    q_batch: tl.constexpr,
++    q_head: tl.constexpr,
++    block_stride: tl.constexpr,
++    head_stride: tl.constexpr,
++    token_stride: tl.constexpr,
++    page_table_stride: tl.constexpr,
++    o_batch: tl.constexpr,
++    o_head: tl.constexpr,
++    page_size: tl.constexpr,
++    dim: tl.constexpr,
++    bound: tl.constexpr,
++    scale: tl.constexpr,
++):
++    row, head = tl.program_id(0), tl.program_id(1)
++    length = tl.load(lengths + row)
++    tokens = tl.arange(0, bound)
++    features = tl.arange(0, dim)
++    blocks = tl.load(table + row * page_table_stride + tokens // page_size, mask=tokens < length, other=0)
++    offset = blocks.to(tl.int64) * block_stride + head * head_stride + tokens % page_size * token_stride
++    q = tl.load(query + row * q_batch + head * q_head + features).to(tl.float32)
++    k = tl.load(cache + offset[:, None] + features[None, :], mask=(tokens < length)[:, None], other=0).to(tl.float32)
++    v = tl.load(cache + offset[:, None] + dim + features[None, :], mask=(tokens < length)[:, None], other=0).to(
++        tl.float32
++    )
++    scores = tl.where(tokens < length, tl.sum(k * q[None, :], axis=1) * scale, -float("inf"))
++    peak = tl.where(length > 0, tl.max(scores, axis=0), 0.0)
++    weights = tl.exp(scores - peak)
++    weighted = tl.sum(v * weights[:, None], axis=0) / tl.maximum(tl.sum(weights, axis=0), 1.0)
++    tl.store(out + row * o_batch + head * o_head + features, weighted)
++
++
++def _forward(
++    original,
++    scale,
++    layer,
++    query,
++    key,
++    value,
++    kv_cache,
++    attn_metadata,
++    output,
++    output_scale=None,
++    output_block_scale=None,
++):
++    bound = getattr(attn_metadata, "_minicpm_paged_decode_bound", 0)
++    if (
++        bound
++        and query.is_cuda
++        and query.dtype in (torch.float16, torch.bfloat16)
++        and kv_cache.dtype == output.dtype == query.dtype
++        and query.ndim == 3
++        and query.shape[1:] == (12, 64)
++        and output.shape == query.shape
++        and kv_cache.ndim == 4
++        and kv_cache.shape[1] == 12
++        and kv_cache.shape[3] == 128
++        and query.stride(-1) == kv_cache.stride(-1) == output.stride(-1) == 1
++        and attn_metadata.block_table.stride(-1) == attn_metadata.seq_lens.stride(0) == 1
++        and output_scale is None
++        and output_block_scale is None
++    ):
++        logger.info_once("MiniCPM-o Talker uses short paged decoding attention")
++        _paged_decode[(query.shape[0], 12)](
++            query,
++            kv_cache,
++            attn_metadata.block_table,
++            attn_metadata.seq_lens,
++            output,
++            query.stride(0),
++            query.stride(1),
++            kv_cache.stride(0),
++            kv_cache.stride(1),
++            kv_cache.stride(2),
++            attn_metadata.block_table.stride(0),
++            output.stride(0),
++            output.stride(1),
++            kv_cache.shape[2],
++            64,
++            bound,
++            scale,
++            num_warps=4,
++        )
++        return output
++    return original(layer, query, key, value, kv_cache, attn_metadata, output, output_scale, output_block_scale)
++
++
++def enable_short_paged_decode(model):
++    from vllm.v1.attention.backend import AttentionType
++    from vllm.v1.attention.backends.flash_attn import FlashAttentionImpl
++
++    for block in model.layers:
++        attention = getattr(getattr(block, "self_attn", None), "attn", None)
++        impl = getattr(attention, "impl", None)
++        if (
++            type(impl) is FlashAttentionImpl
++            and impl.attn_type == AttentionType.DECODER
++            and impl.num_heads == impl.num_kv_heads == 12
++            and impl.head_size == 64
++            and impl.dcp_world_size == 1
++            and impl.sliding_window == (-1, -1)
++            and impl.alibi_slopes is None
++            and impl.sinks is None
++            and not impl.logits_soft_cap
++            and not attention.attn_backend.forward_includes_kv_cache_update
++        ):
++            # The regular vLLM attention layer still writes the current K/V.
++            # Only the temporary single-query metadata opts in to this reader.
++            impl.forward = partial(_forward, impl.forward, impl.scale)
+diff --git a/vllm_omni/worker/talker_cuda_graph.py b/vllm_omni/worker/talker_cuda_graph.py
+index 6a86f66a84..c9d2c37249 100644
+--- a/vllm_omni/worker/talker_cuda_graph.py
++++ b/vllm_omni/worker/talker_cuda_graph.py
+@@ -50,8 +50,10 @@ def _key_fingerprint(state_key: Any) -> str:
+ _SEQ_BOUND_CEIL = 4096
+ 
+ 
+-def _graph_seq_bound(value: int) -> int:
++def _graph_seq_bound(value: int, short_decode: bool = False) -> int:
+     """Reuse the full Talker context bound instead of capturing per token."""
++    if short_decode and 0 < value <= 512:
++        return max(128, 1 << (int(value) - 1).bit_length())
+     return max(1 << max(0, int(value) - 1).bit_length(), _SEQ_BOUND_CEIL)
+ 
+ 
+@@ -649,7 +651,10 @@ def begin_cuda_narrow_step(
+             _decline(f"attention-layout:slots:{group}")
+             return None
+     source = next(iter(metadata.values()))
+-    max_seq_len = _graph_seq_bound(source.max_seq_len)
++    options = getattr(getattr(graph_owner, "vllm_config", None), "additional_config", None) or {}
++    use_paged = rows >= 16 and options.get("minicpmo_talker_paged_attention") is True
++
++    max_seq_len = _graph_seq_bound(source.max_seq_len, use_paged)
+     groups: dict[int, int] = {}
+     aliases = {name: groups.setdefault(id(m), len(groups)) for name, m in metadata.items()}
+     key = (
+@@ -669,7 +674,7 @@ def begin_cuda_narrow_step(
+                 m.seq_lens.dtype,
+                 m.slot_mapping.dtype,
+                 m.max_num_splits,
+-                _graph_seq_bound(m.max_seq_len),
++                _graph_seq_bound(m.max_seq_len, use_paged),
+                 getattr(m, "use_cascade", False),
+                 getattr(m, "common_prefix_len", 0),
+                 repr(getattr(m, "local_attn_metadata", None)),
+@@ -695,7 +700,9 @@ def begin_cuda_narrow_step(
+             item = copy.copy(original)
+             item.num_actual_tokens = rows
+             item.max_query_len = 1
+-            item.max_seq_len = _graph_seq_bound(original.max_seq_len)
++            item.max_seq_len = _graph_seq_bound(original.max_seq_len, use_paged)
++            if use_paged and 0 < original.max_seq_len <= 512:
++                item._minicpm_paged_decode_bound = item.max_seq_len
+             item.query_start_loc = query_start
+             item.seq_lens = torch.empty_like(original.seq_lens[:rows])
+             item.slot_mapping = torch.empty_like(original.slot_mapping[:rows])
