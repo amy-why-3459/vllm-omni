@@ -1,0 +1,168 @@
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py
+index 79268c1c93..6ce81a471e 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/minicpmo_4_5_omni_tts.py
+@@ -2350,6 +2350,12 @@ class MiniCPMO45OmniTTSForConditionalGeneration(nn.Module, SupportsPP):
+                 workspace = TalkerCudaKStepState.allocate(rows, int(frames), target)
+                 cache[key] = workspace
+             workspace.warmup_native_prelude(self._codec_eos_id, enabled=self._codec_fused_prelude)
++        if target.type == "cuda" and torch.version.hip is None:
++            from .ops.talker_frame_io import warmup_frame_io
++
++            warmup_frame_io(
++                target, dtype, frames, self._hidden_size, self._codec_eos_id, self._codec_fused_prelude, max_rows
++            )
+         # The exponential fill draws on throwaway generators: warming it must not
+         # advance the RNG stream a real request depends on. Its state table is
+         # packed (3, rows), so an odd row count leaves the offset pointer off the
+@@ -2366,8 +2372,10 @@ class MiniCPMO45OmniTTSForConditionalGeneration(nn.Module, SupportsPP):
+             # Device-indexed K-step noise uses a separate Triton specialization.
+             steps = torch.empty((frames, rows, _CODEC_VOCAB_SIZE), dtype=torch.float32, device=target)
+             fill_exponential_steps(steps, tuple(generators))
+-            if 0 < self._codec_top_k <= 32 and 0 < self._codec_top_p < 1:
+-                _truncate_codec_logits(steps[0], top_k=self._codec_top_k, top_p=self._codec_top_p)
++            if rows == 1:
++                # Each request can override the checkpoint's top-k and top-p.
++                # A single dynamic-k specialization covers the small-k nucleus path.
++                _truncate_codec_logits(steps[0].zero_(), top_k=32, top_p=0.5)
+ 
+     kstep_continue_token_id = CONTINUE_TOKEN_ID
+ 
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/ops/codec_nucleus.py b/vllm_omni/model_executor/models/minicpmo_4_5/ops/codec_nucleus.py
+index 290a57f7d8..0f99e191a9 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/ops/codec_nucleus.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/ops/codec_nucleus.py
+@@ -5,8 +5,8 @@ import torch
+ from vllm.triton_utils import tl, triton
+ 
+ 
+-@triton.jit
+-def _build_sorted_logits(logits, top, ordered, invalid, vocab: tl.constexpr, k: tl.constexpr, block: tl.constexpr):
++@triton.jit(do_not_specialize=["k"])
++def _build_sorted_logits(logits, top, ordered, invalid, vocab: tl.constexpr, k, block: tl.constexpr):
+     row = tl.program_id(0).to(tl.int64)
+     ids = tl.arange(0, block)
+     values = tl.load(logits + row * vocab + ids, ids < vocab, -float("inf"))
+@@ -21,10 +21,8 @@ def _build_sorted_logits(logits, top, ordered, invalid, vocab: tl.constexpr, k:
+     tl.store(invalid + row, has_invalid | (tl.max(values, 0) == -float("inf")))
+ 
+ 
+-@triton.jit
+-def _mask_nucleus(
+-    logits, top, ordered, cumulative, invalid, tail, vocab: tl.constexpr, k: tl.constexpr, block: tl.constexpr
+-):
++@triton.jit(do_not_specialize=["k"])
++def _mask_nucleus(logits, top, ordered, cumulative, invalid, tail, vocab: tl.constexpr, k, block: tl.constexpr):
+     row = tl.program_id(0).to(tl.int64)
+     ids = tl.arange(0, block)
+     values = tl.load(logits + row * vocab + ids, ids < vocab, -float("inf"))
+diff --git a/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_frame_io.py b/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_frame_io.py
+index 6f2b62f1e5..1dab9e3ff8 100644
+--- a/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_frame_io.py
++++ b/vllm_omni/model_executor/models/minicpmo_4_5/ops/talker_frame_io.py
+@@ -57,6 +57,35 @@ def _upload_frame(
+         tl.store(out_lengths + row * ol0, tl.load(lengths + row * ls0 + frame * ls1))
+ 
+ 
++def _upload_group(cursor, step_inputs, step_outputs, source, target, *, write_noise):
++    positions, slots, lengths = step_inputs
++    out_positions, out_slots, out_lengths = step_outputs
++    _upload_frame[(positions.size(0), triton.cdiv(source.shape[-1], 256) if write_noise else 1)](
++        cursor,
++        positions,
++        slots,
++        lengths,
++        out_positions,
++        out_slots,
++        out_lengths,
++        source,
++        target,
++        *positions.stride(),
++        *slots.stride(),
++        *lengths.stride(),
++        out_positions.stride(0),
++        out_slots.stride(0),
++        out_lengths.stride(0),
++        *source.stride(),
++        target.stride(1),
++        target.stride(2),
++        vocab=source.shape[-1],
++        write_noise=write_noise,
++        block=256,
++        num_warps=4,
++    )
++
++
+ def upload_frame(
+     cursor: torch.Tensor,
+     narrow: CUDANarrowStep,
+@@ -73,29 +102,13 @@ def upload_frame(
+         if key in copied:
+             continue
+         copied.add(key)
+-        _upload_frame[(narrow.rows, triton.cdiv(source.shape[-1], 256) if first else 1)](
++        _upload_group(
+             cursor,
+-            narrow.step_positions,
+-            slots,
+-            lengths,
+-            narrow.positions,
+-            metadata.slot_mapping,
+-            metadata.seq_lens,
++            (narrow.step_positions, slots, lengths),
++            (narrow.positions, metadata.slot_mapping, metadata.seq_lens),
+             source,
+             target,
+-            *narrow.step_positions.stride(),
+-            *slots.stride(),
+-            *lengths.stride(),
+-            narrow.positions.stride(0),
+-            metadata.slot_mapping.stride(0),
+-            metadata.seq_lens.stride(0),
+-            *source.stride(),
+-            target.stride(1),
+-            target.stride(2),
+-            vocab=source.shape[-1],
+             write_noise=first,
+-            block=256,
+-            num_warps=4,
+         )
+         first = False
+ 
+@@ -181,3 +194,36 @@ def collect_frame(
+         block=256,
+         num_warps=4,
+     )
++
++
++def warmup_frame_io(
++    device: torch.device, dtype: torch.dtype, frames: int, hidden_size: int, eos: int, fused: bool, max_rows: int
++) -> None:
++    """Compile packet input, state advancement and output kernels on private buffers."""
++    from vllm_omni.model_executor.models.minicpmo_4_5.talker_codec_sample import VOCAB_SIZE, TalkerCudaKStepState
++
++    cursor = torch.zeros((), dtype=torch.long, device=device)
++    for rows in (1, 2, 16):
++        if rows > max_rows:
++            break
++        state = TalkerCudaKStepState.allocate(rows, frames, device)
++        state.warmup_native_prelude(eos, enabled=fused)
++        noise = torch.zeros((frames, rows, VOCAB_SIZE), dtype=torch.float32, device=device)
++        positions = torch.zeros((rows, frames), dtype=torch.long, device=device)
++        lengths = torch.ones_like(positions, dtype=torch.int32)
++        outputs = tuple(value.new_empty((rows,)) for value in (positions, positions, lengths))
++        _upload_group(
++            cursor, (positions, positions, lengths), outputs, noise, torch.empty_like(noise[:1]), write_noise=True
++        )
++        state.advance(state.last_tokens.clone(), 0, eos)
++        hidden = torch.zeros((rows, hidden_size), dtype=dtype, device=device)
++        stop = hidden.new_zeros((rows, 2))
++        collect_frame(
++            cursor,
++            hidden,
++            stop,
++            state,
++            state,
++            hidden.new_empty((rows, frames, hidden_size)),
++            stop.new_empty((rows, frames, 2)),
++        )

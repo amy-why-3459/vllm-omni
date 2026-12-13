@@ -1,0 +1,109 @@
+{
+  "uid": "common_voice_en_10119832-common_voice_en_10119840",
+  "synthesis_text": "Get the trust fund to the bank early.",
+  "ref_audio_path": "prompt-wavs/common_voice_en_10119832.wav",
+  "ref_text": "We asked over twenty different people, and they all said it was his.",
+  "ref_sha256": "af3ac928e98cdb171c9abdc611813f2cc40c52b71167790b785628104f81f389",
+  "file": "00000_common_voice_en_10119832-common_voice_en_10119840_en.wav",
+  "wav_sha256": "5b5714abbcbf7d2db82b1d6a0b28cc36cec2200cedb4f086001e14e1a479ca95",
+  "output_text": "Get the trust fund to the bank early.",
+  "pcm_sha256": "1afacd77298931afbc89bb742a83f312085a032f15e49a053d88a5e94a6918e8",
+  "stage": {
+    "0": {
+      "num_tokens_out": 10,
+      "finish_reason": "stop",
+      "audio_frames": 0,
+      "audio_duration_s": 0.0,
+      "stage_gen_time_ms": 270.99189534783363,
+      "rx_transfer_bytes": 0,
+      "rx_decode_time_ms": 0.0,
+      "rx_in_flight_time_ms": 0.0,
+      "vllm_queued_ms": 0.17277337610721588,
+      "vllm_prefill_ms": 10.742796584963799,
+      "vllm_decode_ms": 10.538419708609581,
+      "vllm_num_preemptions": 0,
+      "orchestrator_dispatch_wait_ms": 155.1419235765934,
+      "orchestrator_dispatch_wait_max_ms": 155.1419235765934,
+      "orchestrator_dispatch_batches": 1,
+      "pipeline_timings": {
+        "queue_wait_ms": 0.6973873823881149,
+        "preprocess_ms": 0.1165885478258133
+      }
+    },
+    "1": {
+      "num_tokens_out": 66,
+      "finish_reason": "stop",
+      "audio_frames": 0,
+      "audio_duration_s": 0.0,
+      "stage_gen_time_ms": 545.6101782619953,
+      "rx_transfer_bytes": 0,
+      "rx_decode_time_ms": 0.0,
+      "rx_in_flight_time_ms": 0.0,
+      "vllm_queued_ms": 0.14033354818820953,
+      "vllm_prefill_ms": 540.066609159112,
+      "vllm_decode_ms": 0.0,
+      "vllm_num_preemptions": 0,
+      "orchestrator_dispatch_wait_ms": 0.046642497181892395,
+      "orchestrator_dispatch_wait_max_ms": 0.046642497181892395,
+      "orchestrator_dispatch_batches": 1,
+      "pipeline_timings": {
+        "queue_wait_ms": 0.6973873823881149,
+        "preprocess_ms": 0.1165885478258133
+      }
+    },
+    "2": {
+      "num_tokens_out": 0,
+      "finish_reason": "stop",
+      "audio_frames": 65280,
+      "audio_duration_s": 2.72,
+      "stage_gen_time_ms": 2255.2375495433807,
+      "rx_transfer_bytes": 0,
+      "rx_decode_time_ms": 0.0,
+      "rx_in_flight_time_ms": 0.0,
+      "vllm_queued_ms": 1689.7955145686865,
+      "vllm_prefill_ms": 300.8328564465046,
+      "vllm_decode_ms": 233.4848791360855,
+      "vllm_num_preemptions": 0,
+      "orchestrator_dispatch_wait_ms": 3.271060064435005,
+      "orchestrator_dispatch_wait_max_ms": 3.006773069500923,
+      "orchestrator_dispatch_batches": 3,
+      "pipeline_timings": {
+        "queue_wait_ms": 0.6973873823881149,
+        "preprocess_ms": 0.1165885478258133
+      }
+    }
+  },
+  "sample_rate": 24000,
+  "channels": 1,
+  "sample_width": 2,
+  "chunk_arrival_times_s": [
+    2.1774986274540424,
+    2.3180855810642242,
+    2.4530261866748333
+  ],
+  "chunk_sizes_bytes": [
+    40320,
+    48000,
+    42240
+  ],
+  "response_end_s": 2.4534129574894905,
+  "revision": "29e8e6d7c06145a1b8d0a00fd8821a6a74f386a4",
+  "chunks": [
+    {
+      "file": "chunk-001.wav",
+      "pcm_bytes": 40320,
+      "pcm_sha256": "4fe28816df06f6938fc42cfb958fa261a1fe21740e612e8740393ad811b301a3"
+    },
+    {
+      "file": "chunk-002.wav",
+      "pcm_bytes": 48000,
+      "pcm_sha256": "9a85f0f3db7de51fdfbfceabdd1ab6bc054be2875c1e5cbe8d71c9d1ff15da59"
+    },
+    {
+      "file": "chunk-003.wav",
+      "pcm_bytes": 42240,
+      "pcm_sha256": "124cdb1bf67ccf76a11195258b4b822ca7324965a4c51eff0cbf7f15d96c36fc"
+    }
+  ],
+  "chunk_source": "Each WAV uses the client-recorded packet boundary in the captured 24 kHz PCM. The WAV container headers were regenerated."
+}

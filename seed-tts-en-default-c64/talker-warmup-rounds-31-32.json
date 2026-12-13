@@ -1,0 +1,20 @@
+{
+  "31": {
+    "captures": 50,
+    "capture_host_sum_ms": 1933.2,
+    "jit_warnings": 5,
+    "jit_kernels": [
+      "_advance_codec_frame",
+      "_build_sorted_logits",
+      "_collect_frame",
+      "_mask_nucleus",
+      "_upload_frame"
+    ]
+  },
+  "32": {
+    "captures": 59,
+    "capture_host_sum_ms": 1431.1,
+    "jit_warnings": 0,
+    "jit_kernels": []
+  }
+}
