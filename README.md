@@ -16,7 +16,7 @@ One WebSocket session on commit `07ebf249c6391ffcdc14f4ea3daf8dd29553daa6` used 
 
 The worker recorded identical embedding SHA-256 digests before and after replay for each real unit. The rebuilt user units end in the listen and end-of-unit tokens. The worker restored the sampling history at the first rolled unit. Each packet in the wire log includes its event ID, response ID, item ID, byte count, cumulative end time and PCM digest. The summary ties the scheduler's plan to the cached unit IDs. [Trace summary](trace.json) · [Client events](wire.jsonl) · [Stage and worker events](server-events.jsonl)
 
-[Interrupted response WAV](interrupted.wav) · [Follow-up response WAV](follow-up.wav) · [Input recording](https://github.com/vllm-project/vllm-omni/blob/07ebf249c6391ffcdc14f4ea3daf8dd29553daa6/tests/assets/minicpmo_4_5/text_stream_number_16k.wav)
+[Interrupted response WAV](interrupted.wav) · [Follow-up response WAV](follow-up.wav) · [Input recording](https://github.com/vllm-project/vllm-omni/blob/7074646faf9771f34bb8a2db473868bedc865ae5/tests/assets/minicpmo_4_5/text_stream_number_16k.wav)
 
 ## Reproduction
 
@@ -36,3 +36,5 @@ python "$EVIDENCE_DIR/client.py" reproduction
 ```
 
 The observer appends events to `server-events.jsonl`. Filter by the fresh session ID printed by the driver. The client writes its wire log and signed 16-bit mono PCM at 24 kHz into `reproduction/`. The run uses a simulated playback acknowledgement and checks one interruption ordering.
+
+[Benchmark records and generated outputs](benchmark/) cover the separate timed 120-sample C8 runs and the reference audio for correction sample 75. [Run configuration and summary](omni-duplex-eval.json)

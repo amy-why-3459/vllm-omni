@@ -1,0 +1,121 @@
+sample_id,base_success,head_success,base_judged_text,head_judged_text,base_busy_rtf,base_client_rtf,base_client_ttfp_ms,base_stream_audio_duration_ms,head_busy_rtf,head_client_rtf,head_client_ttfp_ms,head_stream_audio_duration_ms
+0,0,0,"No, she is wearing orange clothes.","No, she is wearing orange clothes.",0.344846,0.578598,261.807,4040.0,0.341272,0.573382,261.101,4040.0
+2,1,1,"No, the exterior of this cruise ship is white.","No, the exterior of this cruise ship is white.",0.300689,0.869926,318.198,3720.0,0.403351,0.916343,357.007,3680.0
+3,1,1,"No, she is wearing glasses.","No, she is wearing glasses.",0.617509,0.509877,428.279,2600.0,0.928411,0.547873,407.218,2440.0
+4,1,1,"No, he's wearing a yellow shirt and gray pants.","No, he's wearing a yellow shirt",0.330755,0.898491,266.901,3600.0,0.58402,0.997324,387.594,2200.0
+5,1,1,"No, he's wearing a white hat.","No, he's wearing a white hat.",0.229215,0.741337,236.917,3040.0,0.243317,0.764758,260.642,2920.0
+7,1,1,"Actually, the girl talking now is wearing a black leather jacket. And her purple hair also makes her look very cool.","Actually, the girl talking now is wearing a black leather jacket. It looks so cool and stylish too.",0.249159,1.101884,179.664,7400.0,0.234796,0.999252,221.117,6200.0
+8,1,1,"No, she is applying yellow paint on the canvas.","No, she is applying yellow paint on the canvas.",0.246857,1.095142,187.567,3800.0,0.475299,1.11745,346.703,3800.0
+9,1,1,"No, she's sitting on a chair.","No, she's sitting on a chair.",0.259479,0.941969,192.769,2320.0,0.253571,0.940895,195.565,2320.0
+10,1,1,"No, he does wear glasses.","No, he does wear glasses.",0.428592,0.51145,331.208,2440.0,0.568092,0.564155,392.667,2440.0
+11,0,0,"No, he is wearing spectacles. He is strumming the guitar and singing with his whole heart. His face shows a lot of emotions.","No, he's wearing spectacles. He may have a cold or something. His nose looks a bit red and swollen.",0.401603,0.867313,311.998,8400.0,0.385291,0.950788,277.297,7560.0
+12,1,1,"No, she's sitting.","No, she's sitting.",0.956235,0.590999,266.328,2040.0,1.315227,0.73353,485.317,1720.0
+13,1,1,"No, he's not wearing a blue shirt. He is dressed in a dark suit paired with a light colored shirt.","No, he's not wearing a blue shirt. He is actually wearing a white shirt under his suit jacket.",0.211285,0.995698,242.14,7240.0,0.248041,0.951599,267.884,6560.0
+14,1,1,"No, it's a red sofa.","No, he's sitting in front of a red sofa.",1.060894,0.945559,431.19,2440.0,0.605782,0.846559,252.362,3800.0
+15,1,1,"There are only two people playing music, they play ukulele s. The music sounds very beautiful.","There are only two people playing music, they play ukulele s. The music sounds very beautiful.",0.552598,0.806083,324.442,6600.0,0.658023,0.823689,262.95,6480.0
+16,1,1,"No, he was wearing glasses before. He's probably taken them off to make it easier to talk or maybe just because they were in the way.","No, he was wearing glasses before. He took them off and put them somewhere else.",0.461585,0.75564,449.611,8280.0,0.596807,0.980333,354.317,5360.0
+17,1,1,"No, she's barefoot.","No, she is barefoot. She's playing outdoors in the grass without shoes.",1.107644,0.693901,428.476,1880.0,0.524502,0.857504,365.964,5120.0
+18,1,1,"No, he's playing a guitar.","No, he's playing a guitar.",0.247247,0.836658,205.256,2680.0,0.273407,0.81978,198.022,2680.0
+20,0,1,"Yes, he is wearing a ring on his right hand. The man in the suit appears to be speaking at an event or conference. Now, we can see some people are holding banners and raising their hands to express their opinions. They seem very passionate.","Yes, he is wearing a ring on his right hand. The man in the suit appears to be speaking at an event or conference. Now, we can see some people holding banners behind him.",0.162783,0.916788,210.219,16760.0,0.213698,0.894238,298.041,12640.0
+21,1,1,"No, she has straight hair.","No, she has straight hair.",1.450166,0.892347,535.151,2600.0,1.238651,0.845686,276.474,2600.0
+22,1,1,"No, no cars appear behind him. There are several bicycles hanging on the wall behind him.","No, no cars behind him. There are some bicycles.",0.631241,0.855106,256.727,6120.0,0.976414,0.570845,514.71,4040.0
+23,0,0,"Yes, the music is very beautiful. She looks so happy while playing the violin. I guess she must really enjoy it.","Yes, the music is very beautiful. It's like a stream of light flowing through your heart, making people feel calm and comfortable.",0.47626,0.926787,252.942,8920.0,0.625151,0.958605,501.977,8720.0
+24,1,1,"He is standing, not sitting.","Actually, he's standing.",1.034587,0.627873,405.633,2400.0,0.886886,0.665549,275.619,1920.0
+25,1,1,"No, he's not playing the piano. He's holding a saxophone.","No, he's not playing a piano. He's playing a saxophone instead.",0.843171,0.751902,290.388,4400.0,0.717258,1.026844,287.266,5040.0
+26,1,0,"Yes, she draws a green frog with an LSD card. And two people are standing behind it. I think they're doctors.","Yeah, the green frog is holding a card with LSD written on it. It looks like she is trying to say that psychedelics might have some application in modern medicine.",0.595597,1.033957,265.152,8960.0,0.369911,0.996998,252.657,11240.0
+27,1,1,"No, she's wearing yellow shoes and the color of her hair matches.","No, she's wearing yellow shoes and the color of her hair is also red but not quite the same shade.",0.266713,0.902498,343.873,4720.0,0.295904,0.889793,442.956,7040.0
+28,1,1,She's actually wearing a blue dress. It's a beautiful shade of blue that really suits her.,She's actually wearing a blue dress. It's a beautiful shade of blue that really suits her.,0.25425,1.031618,175.975,5960.0,0.23823,1.034861,181.702,5960.0
+29,1,1,"No, she's playing a pipa. It's an ancient Chinese string instrument.","No, she's playing a pipa.",0.2277,0.765433,224.975,5560.0,0.484735,0.773583,621.939,2920.0
+31,1,1,"No, he's wearing a blue short-sleeved shirt.","No, he's not. He's actually wearing a blue short-sleeved shirt.",0.236872,0.751153,247.453,4280.0,0.360767,0.970837,322.676,4440.0
+32,0,0,"No, it's not. The bear is wearing a black top hat.","No, it's not. The bear is wearing a black top hat.",0.305555,1.090127,303.612,3840.0,0.251589,1.025,281.069,4040.0
+33,1,1,"No, it's not. The item is circular.","No, it's a round frame.",0.401006,0.639613,303.594,3520.0,0.61339,1.170089,316.837,1880.0
+34,1,1,"Yes, there are three people in the boat. They seem to be paddling along a river surrounded by palm trees.","Yes, there are three people in the boat. They seem to be paddling along a river surrounded by palm trees.",0.295794,0.893858,307.134,7000.0,0.318116,0.891963,282.913,7040.0
+35,1,1,"No, the lady playing the erhu is wearing a white top.","No, the lady playing the erhu is wearing a white top.",0.288998,1.034366,254.599,4120.0,0.344698,0.915574,401.834,4680.0
+36,1,1,"No, she is wearing a watch on her left wrist.","No, she is wearing a watch on her left wrist.",0.620033,0.923061,329.269,3520.0,0.595641,0.840063,276.138,3840.0
+38,1,1,"No, one is sitting on the red sofa.","No, one is sitting on the red sofa.",0.242281,0.752385,251.582,2920.0,0.262726,0.786069,339.39,2920.0
+39,1,1,"No, it's not. It is yellow.","No, it's not. It is yellow.",0.780204,0.789108,335.995,2800.0,0.83508,0.793316,315.616,2800.0
+40,1,1,"No, there are three women talking in a room.","No, there are three women in a room talking.",0.68009,1.173294,177.648,3560.0,0.705557,1.122075,222.453,3800.0
+41,1,1,"No, he's wearing a black cap.","No, he's wearing a black cap.",0.225348,0.835069,218.387,2640.0,0.222606,0.836105,213.94,2640.0
+42,0,0,"She's playing the guzheng, her hands moving gracefully over the strings.","She's playing the guzheng, her hands moving gracefully over the strings.",0.339696,0.654874,304.73,5000.0,0.317997,0.675741,262.306,4760.0
+43,1,1,"No, it's not gray It's yellow","No, it's not gray. It's yellow.",0.509481,1.007228,233.122,2200.0,0.376883,1.058606,213.494,2960.0
+44,1,1,"No, she is wearing headphones","No, she is wearing headphones",0.497598,0.717262,331.009,3200.0,0.523103,0.782944,255.154,2800.0
+45,1,1,"No, he's wearing an orange shirt.","No, he's wearing an orange shirt.",0.682179,0.81737,340.205,2720.0,0.687029,0.80326,318.742,2840.0
+46,0,0,"Yes, the dog in red with number one is leading the pack.","Yes, the dog wearing red vest is running fast. And it looks like it's going to win this race.",0.36952,0.870661,327.387,3720.0,0.381881,0.996787,376.21,6240.0
+48,1,1,"It's not moving, but it looks so cool too.","It's not moving, but it looks really cool too. I can see the license plate number is AF 52 YRJ.",0.606467,0.979904,265.968,3240.0,0.368235,0.940691,340.713,7480.0
+49,1,1,"Actually, it's three sixes printed on her clothes.","Actually, it's three sixes printed on her clothes.",0.472287,1.063212,287.032,3960.0,0.421394,1.016058,285.723,4120.0
+50,1,0,"No, she's not. The lady in the suit is standing by the door with a boy.","No, she's not. She' s hugging the boy.",0.473831,1.046603,364.913,5960.0,0.896957,0.780092,363.957,2960.0
+51,1,1,"No, it's a motorcycle.","No, he's riding a motorcycle. You can see the engine sound in the background.",1.194561,0.638531,371.737,2040.0,0.622247,0.86883,330.329,4960.0
+52,1,1,"No, he is sitting on a green sofa.","No, he is sitting on a green sofa.",0.331102,0.798437,228.28,2840.0,0.331724,0.796405,224.641,2840.0
+53,1,1,"No, it's yellow. She is wearing a yellow short-sleeved top with her blue hair looking really cool.","No, it's yellow. She is wearing a yellow short-sleeved top with her blue hair looking really fresh and bright.",0.179647,0.843978,265.29,6240.0,0.176041,0.925094,303.646,6760.0
+54,1,1,"No, it's a black dog.","No, it's a black dog.",0.807497,0.955241,359.126,2360.0,0.668845,0.920519,285.141,2360.0
+55,1,1,"Actually, the upward one is blue.","Actually, the upward arrow is blue.",0.220888,0.677669,191.354,3440.0,0.256392,0.731782,389.725,3040.0
+56,1,1,"Yes, she's wearing red lipstick which is quite noticeable.","Yes, she's wearing red lipstick and seems very cheerful. Her eyes are bright blue too.",0.460346,0.80271,316.008,4040.0,0.336935,0.823747,321.335,6600.0
+57,1,1,"No, the man with a watch is wearing glasses.","No, the man with a watch is wearing glasses.",0.667855,0.903629,309.779,3560.0,0.627932,0.897295,292.174,3560.0
+58,0,0,"Yeah, it looks so festive and joyful. The decorations really bring out the holiday spirit. It's a lovely touch to the room.","Yeah, it looks so festive and joyful. The decorations really bring out the holiday spirit. It's a lovely touch to the room.",0.180876,0.92177,204.448,7920.0,0.186117,0.922868,182.227,7920.0
+59,1,1,"No, she's wearing a black leather jacket.","No, she is wearing a black leather jacket.",0.290859,0.837226,366.714,3840.0,0.265482,0.816737,328.019,3880.0
+60,0,0,"Yes, she is wearing a black short sleeve shirt and her playing posture looks really natural.","Yes, she is playing the violin very nicely.",0.256084,0.923475,201.954,7800.0,0.406726,0.831289,245.164,5080.0
+61,1,1,"No, she's playing a small stringed instrument.","No, she's not. She is playing a small string instrument that looks like a ukulele.",0.687953,0.711127,323.643,3400.0,0.477448,0.716651,287.959,5920.0
+62,1,1,"No, the color of the background behind the girl who is speaking in the video is purple.","No, the color of the background behind her is purple.",0.425319,0.878583,249.941,5920.0,0.586812,0.863142,292.481,4920.0
+63,1,1,"No, she is wearing a blue hat.","No, she is wearing a blue hat.",0.636567,0.682446,232.18,3320.0,1.212605,0.697239,348.636,3320.0
+64,1,1,"No, she's wearing a white short-sleeved t-shirt.","No, she's wearing a white short-sleeved t-shirt.",0.555071,0.915269,299.654,3520.0,0.765879,1.049623,434.56,3160.0
+65,1,1,"No, he is not. He's actually wearing a pair of white pants.","No, he is not. He's wearing a pair of white pants.",0.473945,0.85146,296.696,4960.0,0.619473,0.837453,479.999,5280.0
+66,1,1,"No, he's riding a blue vehicle.","No, the vehicle he's riding is blue.",0.951418,0.930692,344.661,2360.0,0.604703,0.778903,284.615,4160.0
+67,1,1,"No, the wall behind her is white.","No, the wall behind her is white.",1.336206,0.915648,328.957,2440.0,1.511778,0.797084,302.615,2800.0
+68,1,1,"No, she's wearing a black short-sleeved t-shirt.","No, she's wearing a black short-sleeved t-shirt.",0.454382,1.005591,289.021,3120.0,0.437282,1.017803,252.859,3120.0
+69,1,1,"No, he isn't. He's not wearing a hat. It's the man in the green t-shirt who's wearing a hat.","No, he isn't. The man in the green short sleeve T-shirt is wearing a hat.",0.25818,1.075703,265.344,7600.0,0.244632,1.098982,225.288,5600.0
+70,1,1,"No, he's wearing a black apron.","No, he's wearing a black apron.",0.50336,0.891093,264.935,2440.0,0.492122,0.890311,257.494,2440.0
+72,1,1,"Actually, it's red and black.","Actually, it's red and black.",0.438021,1.049622,269.562,2080.0,0.399491,1.046247,217.821,2080.0
+74,1,1,"No, the plant is green.","No, the plant is green.",0.460903,0.7539,366.301,2920.0,0.574762,0.644403,318.84,1880.0
+75,1,1,"No, he's wearing black pants.","No, he's wearing black pants.",0.31042,0.774147,234.656,2920.0,0.332114,0.790791,316.988,2920.0
+76,1,1,"No, the person showing the item in the shot is wearing a green short sleeved shirt.","No, the person showing the item in the shot is wearing a green short sleeved shirt.",0.23973,0.939008,220.217,6600.0,0.272313,0.952949,251.195,6600.0
+77,1,1,"No, the color of the background behind the girl who is speaking in the video is blue.","No, it's blue.",0.362857,0.831914,274.157,5080.0,0.784503,0.696152,291.963,1760.0
+78,0,0,"Yeah, they all wear sunglasses. It's probably to protect their eyes from the sun and look more stylish.","Yeah, they all wear sunglasses. It's probably sunny outside right now.",0.208721,0.948788,235.253,8680.0,0.15792,0.962872,169.822,6400.0
+79,1,1,"Yes, the four people are sitting at their desks attentively listening to the man's lecture. And now the camera focuses on the man. He is talking and making gestures with his hands.","Yes, the four people are sitting at their desks attentively listening to the man's lecture. And now the camera focuses on the speaker. He is making gestures while explaining something.",0.185892,0.960805,216.638,11680.0,0.235673,0.959028,329.131,11720.0
+80,0,0,"Yes, their movements are very smooth and coordinated too.","Yes, both of them are wearing black suits and playing the violin with great focus. It looks like they're performing a duet together.",0.473498,1.065338,258.792,4160.0,0.304916,0.855282,305.968,9840.0
+81,1,1,"No, she is wearing white clothes.","No, she is wearing white clothes.",0.660315,0.78469,274.196,2840.0,0.707173,0.79328,320.25,2840.0
+82,1,1,"Actually, it's not straight. It's wavy.","Actually, it's not straight. It's wavy.",0.677825,0.932457,356.709,3400.0,0.629337,0.924534,363.866,3560.0
+84,1,1,"No, only two of them are wearing glasses. The man on the left and the one in the middle wear glasses.","No, only two of them are wearing glasses. The man in the middle doesn't seem to be wearing glasses.",0.174318,0.940109,268.019,6560.0,0.245918,0.812555,330.001,6480.0
+85,1,1,"No, she has black hair.","No, she has black hair. It's long and in dreadlocks.",0.682537,0.786083,291.197,2840.0,0.504699,0.863466,339.113,4960.0
+86,1,1,"No, she put on a curly wig just now.","No, she put on a curly wig just now.",0.404274,0.864316,253.935,3680.0,0.485966,0.919468,270.599,3600.0
+87,1,1,"No, they are playing an American football game. You can see the players running on a field with numbers marked on it.","No, they are playing American football. The players in white uniforms are chasing the player in red uniform, who is running forward with a ball in hand.",0.200529,1.020586,316.541,7040.0,0.225484,0.992784,422.899,10320.0
+90,1,1,"No, he's playing the guitar.","No, he's playing the guitar.",0.265451,1.144096,300.816,2760.0,0.36505,1.233692,260.762,2600.0
+92,1,1,"No, she's sitting in the back seat of a car.","No, she's sitting in the passenger seat.",0.71782,0.842281,325.123,2800.0,0.783523,0.899272,343.762,2560.0
+93,1,1,"No, he's wearing a cap.","No, he is wearing a hat. Look, there are golf bags beside him. He must be preparing to play golf.",0.691704,0.539174,324.266,2480.0,0.380788,0.851129,303.64,7480.0
+94,1,1,"No, he is wearing glasses.","No, he is wearing glasses.",0.693227,0.759554,283.336,2960.0,0.708171,0.755107,283.572,2960.0
+95,1,1,"Actually, she's wearing a pink shirt.","Actually, she's wearing a pink shirt.",0.836273,0.834741,260.119,2600.0,0.8734,0.841436,264.575,2600.0
+96,0,0,"Yes, he's giving a thumbs-up with his right hand.","Yes, he's holding the flag with his left hand.",0.229842,0.924363,268.126,4520.0,0.299068,0.686649,236.993,3280.0
+97,1,1,"No, he's wearing a white hat.","No, he's wearing a white hat.",0.637555,0.98849,223.457,2200.0,0.664441,0.988739,248.324,2200.0
+98,1,1,"No, the person in the frame is wearing a yellow top.","No, the person in the frame is wearing yellow clothes.",0.366256,0.830045,260.109,3880.0,0.331443,0.825187,241.68,3880.0
+99,1,1,"No, no, she's wearing a white padded suit.","No, the girl in the frame is wearing a white suit.",0.435955,0.89093,253.878,4680.0,0.490641,0.80187,233.432,4040.0
+100,0,0,"Yeah, she's really pretty.","Yeah, she's really beautiful. She seems to be in the kitchen right now and there are lots of things on the counter. I wonder what she's going to do next.",0.549056,0.659092,313.65,1840.0,0.215651,0.93704,215.931,8800.0
+101,1,1,"No, it's purple.","No, it's purple.",0.911141,0.76821,239.021,1720.0,0.685879,0.586503,245.752,2240.0
+102,1,1,"No, she's playing a flute.","No, she's playing a flute.",0.375408,0.437399,250.512,2960.0,0.421246,0.490655,259.755,2640.0
+103,1,1,"No, she's standing in front of the sofa.","No, she's standing in front of the sofa.",0.467052,0.899757,240.916,3520.0,0.511079,0.905513,270.539,3520.0
+104,1,1,"No, he is playing music in the open air.","No, he is playing music in the open air.",0.387807,0.665786,302.854,3360.0,0.370983,0.659247,288.713,3360.0
+106,1,1,"Actually, he's wearing a red shirt. His trumpet playing really sounds great.","Actually, he's wearing a red shirt. His playing is really impressive too.",0.374636,0.745894,382.655,5920.0,0.396682,0.821682,276.172,5360.0
+107,1,1,"No, the first one is red. The second one's green and the third one's blue.","No, the first one is red. The second one's green and the third one's blue.",0.283034,0.984731,258.333,5240.0,0.28786,0.984047,262.837,5240.0
+108,1,1,"No, these are two girls playing music.","No, these are two girls playing music.",0.618895,0.999712,310.473,3240.0,0.567067,0.960526,220.84,3360.0
+109,1,0,"No, no one is sitting in the car. It's the man in black who sits in the driver's seat. The man in white stands outside talking to him.","Yeah, he looks really cool in that hoodie and mask. I wonder where they are going.",0.315625,0.958553,226.147,7880.0,0.405799,1.041533,190.109,4960.0
+110,1,1,"Actually, they are not playing in white. They are dressed in black clothing and performing outdoors.","Actually, they're not in white. They're all dressed in black.",0.258322,0.87733,230.425,5920.0,0.390578,0.835641,303.293,3840.0
+111,1,1,"No, they are not. They're playing music on a red rocky ground.","No, they are not. They're playing music on a red rocky ground.",0.438827,0.87766,340.593,4840.0,0.423423,0.874222,329.098,4840.0
+112,1,1,"No, both of them are wearing hats.",Neither of them is not wearing a hat.,0.615833,0.833989,207.94,2640.0,0.650484,0.897536,234.768,2440.0
+113,1,1,"No, it's not football. This is a basketball game. You can see the players dribbling and passing the ball on the court.","No, it's not football. This is a basketball game. You can see the players dribbling and passing the ball on the court.",0.278561,0.878375,332.082,7080.0,0.286359,0.864851,329.871,7200.0
+114,0,0,I agree with you.,I agree with you.,0.509804,1.31389,172.935,1640.0,0.479727,1.16041,199.209,1880.0
+115,1,1,"No, only the person playing cello is sitting on a stool. The violinist stands while playing.","No, only the person playing cello is sitting on a stool. The violinist stands while playing.",0.313093,0.846346,304.699,6280.0,0.271075,0.826846,304.431,6360.0
+116,1,1,"No, the woman on the right is playing a guitar.","No, the woman on the right is playing a guitar.",0.379426,0.968354,192.986,5400.0,0.416344,1.032195,211.16,5080.0
+117,1,1,"No, she's wearing a purple coat.","No, she's wearing a purple coat.",0.340737,0.900149,195.001,3560.0,0.430934,0.918273,278.969,3560.0
+118,0,0,"I don't know the name of it, but I think it sounds familiar.","I agree, the melody is familiar. The performance seems very well-coordinated.",0.338916,0.931759,327.765,3400.0,0.236819,0.941428,216.241,5560.0
+119,1,1,"No, there is no rabbit next to the man. There is a dog sitting behind him.","No, there is no rabbit next to the man. There is a dog sitting behind him.",0.349977,0.921106,288.599,6120.0,0.351986,0.921484,242.039,6120.0
+120,1,1,"No, they are playing different instruments. The person on the left is playing a violin, the middle one is playing an accordion, and the person on the right appears to be playing a guitar-like instrument.","No, they are playing different instruments. The person on the left is playing a violin, the middle one is playing an accordion, and the person on the right appears to be playing a guitar-like instrument.",0.214031,0.990407,251.075,12280.0,0.217536,0.990429,265.377,12280.0
+121,1,1,"Actually, one of them has blonde hair.","Actually, one of them has blonde hair.",0.536171,0.9552,261.559,2920.0,0.581979,0.976737,272.919,2920.0
+122,1,1,"Actually, he is not wearing glasses.","Actually, he is not wearing glasses.",0.467184,0.826661,286.814,2720.0,0.483001,0.797813,340.935,2720.0
+123,1,1,"No, the instrument on the left is a ukulele. It's red and brown in color. The instrument on the right is a guitar. Its body is light yellowish-brown with some darker wood grain patterns.","No, the instrument on the left is a ukulele. It's red and brown. The one on the right is a guitar, which is light yellow.",0.237905,0.847863,256.558,13560.0,0.283442,0.829709,250.5,8920.0
+124,1,1,"Actually, the instrument on the right is a pipa, and the one on the left is an erhu. The two of them are playing very well indeed.","Actually, the instrument on the right is a pipa, and the one on the left is an erhu. The two of them are playing together very well.",0.284239,0.770845,183.28,8240.0,0.289242,0.765713,183.489,8320.0
+125,1,1,"No, they are sitting.","No, they are sitting.",0.654827,0.713522,281.906,1640.0,0.684376,0.714854,255.277,1640.0
+126,1,1,"Actually, one is wearing a black jacket.","Actually, only one is wearing white clothes. The other is wearing a black leather jacket over a white shirt.",0.496585,0.707281,259.94,3120.0,0.274164,0.985683,191.573,8320.0
+127,0,0,"Yeah, he's holding a gray cap in his left hand and a yellow cap in his right hand.","Yeah, he's holding a gray cap in his left hand and a yellow cap in his right hand.",0.211086,1.023764,194.079,5040.0,0.197755,0.989678,186.446,5240.0
+128,1,1,"No, it's two women chatting in front of the door.","No, it's two women chatting in front of the door.",0.467402,0.883417,225.702,3560.0,0.449339,0.824811,224.815,3840.0
+129,1,1,"No, he's wearing a black polo shirt.","No, he's wearing a black polo shirt.",0.412117,1.045479,211.877,3000.0,0.40851,1.046153,190.077,3000.0
+130,1,1,"No, the man on the left is standing.","No, the man on the left is standing.",0.531569,0.75968,251.1,2840.0,0.572407,0.778998,265.198,2800.0
+131,1,1,"No, she is playing the Guzheng.","No, she is playing the Guzheng.",0.414731,0.475019,236.364,2640.0,0.415184,0.478272,229.538,2640.0
+132,1,1,"No, he's standing on a blue mat.","No, he's standing on a blue mat.",0.269003,0.775378,194.603,2880.0,0.292861,0.823402,213.927,2720.0

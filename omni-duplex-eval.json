@@ -1,7 +1,7 @@
 {
   "base": "7074646faf9771f34bb8a2db473868bedc865ae5",
-  "head": "a0d9b9f9e0e4d2884bc7343baec4f865692695d8",
-  "gpu": "One NVIDIA L20X (same physical GPU for both measurements)",
+  "head": "07ebf249c6391ffcdc14f4ea3daf8dd29553daa6",
+  "gpu": "One NVIDIA L20X, same physical card for both revisions (driver 570.133.20)",
   "protocol": "ca3c122b4d4bf67afd6b18ea5e724b4561bdde48",
   "configuration": {
     "dataset_path": "Hothan/Omni-DuplexEval@de63329f76daa5e0c604363ef6a2c383dfba45f6",
@@ -33,45 +33,45 @@
     },
     "duration": {
       "base": 646.4298800975084,
-      "head": 647.5849854592234,
-      "delta": 1.1551053617149591,
-      "change_pct": 0.17868997044825363
+      "head": 648.2124680411071,
+      "delta": 1.782587943598628,
+      "change_pct": 0.27575890262525604
     },
     "request_throughput": {
       "base": 0.18563498330538036,
-      "head": 0.1853038638857634,
-      "delta": -0.0003311194196169709,
-      "change_pct": -0.17837123893412743
+      "head": 0.1851244860541468,
+      "delta": -0.0005104972512335604,
+      "change_pct": -0.27500056408751306
     },
     "mean_duplex_busy_rtf": {
       "base": 0.470874,
-      "head": 0.450196,
-      "delta": -0.02067800000000003,
-      "change_pct": -4.391408317299328
+      "head": 0.480895,
+      "delta": 0.010021000000000002,
+      "change_pct": 2.128170168665089
     },
     "mean_duplex_client_rtf": {
       "base": 0.860769,
-      "head": 0.872731,
-      "delta": 0.011962000000000028,
-      "change_pct": 1.3896875933032016
+      "head": 0.870733,
+      "delta": 0.009963999999999973,
+      "change_pct": 1.1575695686066645
     },
     "mean_duplex_client_ttfp_ms": {
       "base": 278.875,
-      "head": 264.66,
-      "delta": -14.214999999999975,
-      "change_pct": -5.097265800089634
+      "head": 291.834,
+      "delta": 12.959000000000003,
+      "change_pct": 4.646884805020179
     },
     "p99_duplex_client_ttfp_ms": {
       "base": 449.611,
-      "head": 407.455,
-      "delta": -42.156000000000006,
-      "change_pct": -9.376105121983224
+      "head": 514.71,
+      "delta": 65.09900000000005,
+      "change_pct": 14.478960701584276
     },
     "mean_duplex_client_ttft_ms": {
       "base": 0.255,
-      "head": 0.237,
-      "delta": -0.018000000000000016,
-      "change_pct": -7.058823529411773
+      "head": 0.254,
+      "delta": -0.0010000000000000009,
+      "change_pct": -0.39215686274509665
     },
     "num_duplex_client_ttft_ms_samples": {
       "base": 120,
@@ -81,15 +81,15 @@
     },
     "mean_duplex_stall_ratio": {
       "base": 0.111518,
-      "head": 0.109862,
-      "delta": -0.0016560000000000047,
-      "change_pct": -1.4849620689036835
+      "head": 0.117012,
+      "delta": 0.005493999999999999,
+      "change_pct": 4.926558941157477
     },
     "total_audio_duration_s": {
       "base": 536.64,
-      "head": 547.84,
-      "delta": 11.200000000000045,
-      "change_pct": 2.0870602265951277
+      "head": 549.68,
+      "delta": 13.039999999999964,
+      "change_pct": 2.42993440667858
     },
     "num_duplex_busy_rtf_samples": {
       "base": 120,
@@ -106,17 +106,14 @@
   },
   "quality": {
     "base_correct": 104,
-    "head_correct": 99,
+    "head_correct": 102,
     "n": 120,
     "improved_ids": [
-      "127"
+      "20"
     ],
     "regressed_ids": [
       "26",
-      "28",
-      "49",
       "50",
-      "75",
       "109"
     ]
   },
@@ -244,5 +241,13 @@
     "130",
     "131",
     "132"
-  ]
+  ],
+  "sampling": {
+    "benchmark_seed": 0,
+    "generation_temperature": "server default",
+    "judge_temperature": 0.1,
+    "judge_request_seed": null,
+    "judge_workers": 4,
+    "judge_fps": 2
+  }
 }

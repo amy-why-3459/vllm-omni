@@ -1,0 +1,27 @@
+{
+  "revision": "7074646faf9771f34bb8a2db473868bedc865ae5",
+  "dataset": "Hothan/Omni-DuplexEval@de63329f76daa5e0c604363ef6a2c383dfba45f6",
+  "split": "PR_correction",
+  "sample_id": "75",
+  "checkpoint": "openbmb/MiniCPM-o-4_5@fb09628e98b1f55d8d5b863e0eccfcdd11bff499",
+  "deployment": "vllm_omni/deploy/minicpmo_4_5.yaml",
+  "instructions": "Streaming Omni Conversation.",
+  "fps": 1,
+  "unit_ms": 1000,
+  "pace": "realtime",
+  "mix": "question",
+  "temperature": "server default",
+  "seed": "server default; session seed unspecified",
+  "reference_voice": null,
+  "gpu": "NVIDIA L20X, 143771 MiB, 570.133.20",
+  "packets": 3,
+  "sample_rate": 24000,
+  "pcm_ms": 2920.0,
+  "pcm_sha256": "dfe149ab7440612772548638065a43316c734798e1f088de8cc4ab2035a30110",
+  "response": [
+    {
+      "text": " No, he's wearing black pants.",
+      "current_time": 15.0
+    }
+  ]
+}
