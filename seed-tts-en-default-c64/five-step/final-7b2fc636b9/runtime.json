@@ -1,0 +1,22 @@
+{
+  "client_baseline": "d4eeadee5000e4b7c0403b961488d5964d2e5c1a",
+  "client_package_tree": "9a688d5a1d5a7bd402c8329f7731eeb9a34b0769",
+  "server_stage_replicas": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      2,
+      1
+    ]
+  ]
+}

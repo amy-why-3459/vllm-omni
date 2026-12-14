@@ -1,0 +1,104 @@
+{
+  "audio_rtf": 0.25942967901396197,
+  "ttft_s": 0.07144584693014622,
+  "tpot_s": 0.11368867049091741,
+  "output_tokens": 20,
+  "revision": "7b2fc636b9214a8f506cdca2aaf3ff941ce7a760",
+  "uid": "common_voice_en_19726989-common_voice_en_19726988",
+  "synthesis_text": "He is a cranky, hostile, suspicious old man who appears to be a fugitive.",
+  "output_text": "He is a cranky, hostile, suspicious old man who appears to be a fugitive.",
+  "ref_text": "The accident is featured on the Discovery Channel series \"Destroyed in Seconds\".",
+  "ref_audio_path": "prompt-wavs/common_voice_en_19726989.wav",
+  "ref_sha256": "5bbf4f2ecdbb0093b05fd99f518faceb0eafaf0d9a3d5858b0ff954c38eda86e",
+  "pcm_sha256": "b3a76e3610b91204b308a24865416647c5ed0edb7c2e88f3a7c5d0b53a656224",
+  "chunks": [
+    {
+      "file": "chunk-001.wav",
+      "pcm_sha256": "79797a3685b0b7e4c04cce6268b998c07c542c47418d1970c6ddc665b3682b0f",
+      "pcm_bytes": 40320
+    },
+    {
+      "file": "chunk-002.wav",
+      "pcm_sha256": "9bb12e93660a758d8cde65f0a9193f4fdf197ef6db6d30a164861cf54b2c365c",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-003.wav",
+      "pcm_sha256": "dec23b54bc7359c06b1a95893c8afbdfe72c4ec75408ed42269f14d7ecb692ba",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-004.wav",
+      "pcm_sha256": "4a71af47fd885af7c1af14b99ecaa76cd60b8d5832d33758745880ad4bcaa90f",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-005.wav",
+      "pcm_sha256": "3335dbffa5adb2b3ba690e7d4f44a12b36cecf2b3ed7fdfb89f1595b3e907c93",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-006.wav",
+      "pcm_sha256": "f39ae025f9c8d6d2e9b635d456ac2380e1f1c39fc7e48be37be13279afa56004",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-007.wav",
+      "pcm_sha256": "ecf2e18c619a4b1621d0f7b871548397de137c72bd512538df95ea29231fc765",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-008.wav",
+      "pcm_sha256": "16e75351c7750047be1dcc441af3c7b9987a10ed321e979e0d0a31a38287f1ec",
+      "pcm_bytes": 48000
+    },
+    {
+      "file": "chunk-009.wav",
+      "pcm_sha256": "ee8440ff85a03a550c231b1a8db93a0ca7f61d4666690e59e6777a751e3dca2b",
+      "pcm_bytes": 36480
+    }
+  ],
+  "index": 321,
+  "start_s": 6.364697672426701,
+  "request_latency_s": 2.231530586257577,
+  "first_audio_s": 0.5147900804877281,
+  "audio_duration_s": 8.6,
+  "audio_latency_s": 2.231095239520073,
+  "playback": {
+    "index": 321,
+    "sample_rate": 24000,
+    "channels": 1,
+    "sample_width": 2,
+    "chunk_arrival_times_s": [
+      0.5147900804877281,
+      0.6355199050158262,
+      0.819078840315342,
+      0.9694855809211731,
+      1.2864901646971703,
+      1.483354950323701,
+      1.6490573044866323,
+      1.8206744622439146,
+      2.231095239520073
+    ],
+    "chunk_sizes_bytes": [
+      40320,
+      48000,
+      48000,
+      48000,
+      48000,
+      48000,
+      48000,
+      48000,
+      36480
+    ],
+    "response_end_s": 2.231763318181038,
+    "max_underrun_s": 0.0,
+    "underrun_event_count": 0,
+    "is_continuous": true,
+    "stage_gen_time_ms": {
+      "0": 42.79221408069134,
+      "1": 1902.0935650914907,
+      "2": 2184.494376182556
+    }
+  }
+}
