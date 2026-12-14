@@ -1,5 +1,5 @@
 {
-  "vllm_omni_commit": "a0d9b9f9e0e4d2884bc7343baec4f865692695d8",
+  "vllm_omni_commit": "68c5cb7fb6e093dce976043adbf0dd845461f529",
   "checkpoint": "openbmb/MiniCPM-o-4_5@fb09628e98b1f55d8d5b863e0eccfcdd11bff499",
   "deployment": "vllm_omni/deploy/minicpmo_4_5.yaml",
   "software": {
@@ -14,20 +14,20 @@
   "window": "basic",
   "input_fixture": "tests/assets/minicpmo_4_5/text_stream_number_16k.wav",
   "input_sha256": "aa0d189849262dcc2a921740e5bdc124aebb1412e82bed0c2488099063afa413",
-  "session_id": "duplex-4856f1a2956341dd964e6fb669768519",
-  "resident_request": "duplex-s.ZHVwbGV4LTQ4NTZmMWEyOTU2MzQxZGQ5NjRlNmZiNjY5NzY4NTE5.e.0.r.stage0",
+  "session_id": "duplex-273369ee01ae4f9691241266a3dc5510",
+  "resident_request": "duplex-s.ZHVwbGV4LTI3MzM2OWVlMDFhZTRmOTY5MTI0MTI2NmEzZGM1NTEw.e.0.r.stage0",
   "epoch": 0,
   "client_ack_ms": 100,
   "partly_heard_seq": 1,
   "next_unheard_speaking_seq": 2,
   "next_unheard_start_ms": 840,
   "rollback": {
-    "time": 1797183726.4136398,
+    "time": 1797211310.0723574,
     "event": "worker.rollback",
-    "session": "duplex-4856f1a2956341dd964e6fb669768519",
+    "session": "duplex-273369ee01ae4f9691241266a3dc5510",
     "seq": 6,
     "plan": {
-      "rollback_id": "duplex-s.ZHVwbGV4LTQ4NTZmMWEyOTU2MzQxZGQ5NjRlNmZiNjY5NzY4NTE5.e.0.r.stage0-tb1-122",
+      "rollback_id": "duplex-s.ZHVwbGV4LTI3MzM2OWVlMDFhZTRmOTY5MTI0MTI2NmEzZGM1NTEw.e.0.r.stage0-tb1-122",
       "keep_seq": 1,
       "cut_pos": 122,
       "kept_unit_count": 1,
@@ -167,14 +167,14 @@
   },
   "responses": {
     "interrupted": {
-      "response_id": "resp-duplex-4856f1a2956341dd964e6fb669768519-0-6d937cb4",
+      "response_id": "resp-duplex-273369ee01ae4f9691241266a3dc5510-0-e22c0e92",
       "text": "Once upon a time, there was a lighthouse keeper named Jack. He lived on a small island in the middle of the ocean. The island was",
       "pcm_ms": 3840.0,
       "packets": 4,
-      "pcm_sha256": "b6210eab0a83478e6558278b26c873c22a4f80989d1bb16d1b564f91326789ad"
+      "pcm_sha256": "b1b581de4033917e0e4d0a4152ca138e91938dc798d97b540d56144376c4e790"
     },
     "follow-up": {
-      "response_id": "resp-duplex-4856f1a2956341dd964e6fb669768519-0-487ce59f",
+      "response_id": "resp-duplex-273369ee01ae4f9691241266a3dc5510-0-32478d2c",
       "text": "7 ",
       "pcm_ms": 560.0,
       "packets": 2,
