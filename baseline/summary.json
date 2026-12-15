@@ -1,0 +1,87 @@
+{
+  "revision": "442dfd8a3b32e060bb7e944906ffd942cf1a419a",
+  "samples": 120,
+  "metrics": {
+    "completed": 120,
+    "failed": 0,
+    "max_concurrency": 8,
+    "max_concurrent_requests": 9,
+    "mean_duplex_busy_rtf": 0.466111,
+    "mean_duplex_client_rtf": 0.86846,
+    "mean_audio_rtf": 0.7919771333333332,
+    "mean_duplex_client_ttfp_ms": 278.822,
+    "total_audio_duration_s": 572.04,
+    "request_throughput": 0.18396135811267733,
+    "num_duplex_busy_rtf_samples": 120,
+    "voiced": 120,
+    "accuracy": 0.8083333333333333,
+    "judged": 120,
+    "correct": 97,
+    "target_met": false,
+    "same_samples": true,
+    "peak_concurrent_sessions": 8,
+    "quality_ok": true
+  },
+  "work_intervals": {
+    "samples": 120,
+    "peak": 8,
+    "busy": 0.46611111398787575,
+    "busy_ms": 1902.2249405,
+    "chunks": 27.566666666666666,
+    "thinker_only_chunks_rtf": 0.26910062076755625,
+    "audio_s": 4.7669999999999995,
+    "stage_0_alone": 0.387522675481934,
+    "without_0": 0.07918160597837559,
+    "stage_1_alone": 0.06055587491794543,
+    "without_1": 0.4070065334763126,
+    "stage_2_alone": 0.01973673139390971,
+    "without_2": 0.4477382563269767,
+    "stage_0_all_spans": 48.641666666666666
+  },
+  "client_audio_generation_ms": {
+    "mean": 4245.688,
+    "p50": 3198.7219999999998,
+    "max": 12286.014
+  },
+  "client_ttfp_ms": {
+    "mean": 278.8215916666667,
+    "p50": 262.22450000000003,
+    "max": 745.973
+  },
+  "audio_generation_ms": {
+    "mean": 3967.0835166666666,
+    "p50": 2937.351,
+    "max": 12020.985
+  },
+  "audio_duration_ms": {
+    "mean": 4767.0,
+    "p50": 3580.0,
+    "max": 13040.0
+  },
+  "ttft_ms": {
+    "mean": 268.745503667742,
+    "p50": 253.49213741719723,
+    "max": 736.9395811110735
+  },
+  "server_stall_ms": {
+    "mean": 468.74545,
+    "p50": 374.701,
+    "max": 2077.826
+  },
+  "busy_rtf": {
+    "mean": 0.46611110833333336,
+    "p50": 0.410118,
+    "max": 1.269601
+  },
+  "client_rtf": {
+    "mean": 0.868459725,
+    "p50": 0.8777005,
+    "max": 1.243792
+  },
+  "rtf": {
+    "mean": 0.7919771333333333,
+    "p50": 0.8156224999999999,
+    "max": 1.1675
+  },
+  "mean_first_to_last_audio_rtf": 0.7919188541513077
+}

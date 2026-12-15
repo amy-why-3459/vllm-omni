@@ -1,0 +1,2 @@
+d10769c5feb1d073403087974c98e121f182fab00733088641018ab87b85c842  vllm_omni/deploy/minicpmo_4_5.yaml
+6f5134b11d5210baa67ed5184e27829282bad8b82869d2ef7833589a87c2a15b  vllm_omni/deploy/minicpmo_4_5_duplex_l20x_c8.yaml
