@@ -235,6 +235,7 @@ class OmniARScheduler(OmniSchedulerMixin, VLLMScheduler):
 
     _dtps: DTPSScheduler | None = None
     input_ready: Callable[[str, dict[str, Any]], bool] | None = None
+    flush_encoder_inputs: Callable[[], None] | None = None
 
     def _handle_blocked_waiting_request(self, request: Request) -> bool:
         """Let other rows run while a local encoder prepares an accepted streaming update."""
@@ -242,9 +243,13 @@ class OmniARScheduler(OmniSchedulerMixin, VLLMScheduler):
             return False
         if self.input_ready is None or not self.running or request.status != RequestStatus.WAITING:
             return True
+        generation = getattr(request, "_omni_segment_generation", 0)
+        if getattr(request, "_omni_encoder_deferred_generation", None) == generation:
+            return True
         buffer = getattr(request, "model_intermediate_buffer", None)
         if not isinstance(buffer, dict) or self.input_ready(request.request_id, buffer):
             return True
+        request._omni_encoder_deferred_generation = generation
         logger.info_once("PD deferred a pending encoder input while scheduling other requests")
         return False
 
@@ -1631,6 +1636,8 @@ class OmniARScheduler(OmniSchedulerMixin, VLLMScheduler):
             if coalesce_talker_refill or (coalescing_enabled and not defer_generation):
                 self._drop_talker_drafts_if_prefill_pending(prefill_admission_deferred=prefill_admission_deferred)
             scheduler_output = super().schedule(throttle_prefills)
+            if self.flush_encoder_inputs is not None:
+                self.flush_encoder_inputs()
             scheduled_tokens = getattr(scheduler_output, "num_scheduled_tokens", None)
             if scheduled_tokens is None and isinstance(scheduler_output, dict):
                 scheduled_tokens = scheduler_output.get("num_scheduled_tokens")
