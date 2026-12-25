@@ -44,6 +44,7 @@ class CausalVocoder:
         flow_steps: int = 10,
         flow_fp16: bool = False,
         cache_setup: bool = False,
+        cuda_graphs: bool = False,
     ):
         if not 1 <= flow_steps <= 16:
             raise ValueError("The causal Flow solver supports 1 to 16 steps.")
@@ -60,6 +61,26 @@ class CausalVocoder:
             raise ValueError("MiniCPM-o 5.5 speech synthesis requires minicpmo-utils[tts]>=2.0.2")
         self.decoder.prefix_wave_notch = (6, 1.5) if silence_prefix else None
         self._size_solver_workspace()
+        if cuda_graphs:
+            from .causal_graphs import enable_causal_graphs
+
+            with set_default_torch_dtype(torch.float32):
+                enable_causal_graphs(self.decoder)
+                reference = model_path.parent / "ref_audio_en.wav"
+                if reference.is_file():
+                    self._warmup(str(reference))
+
+    @torch.inference_mode()
+    def _warmup(self, reference: str) -> None:
+        """Move first-use solver, FFT and convolution initialization off the first live unit."""
+        decoder = copy(self.decoder)
+        decoder.bounded_vocoder = copy(self.decoder.bounded_vocoder)
+        for _ in range(3):
+            self._start_turn(decoder, reference)
+            pending = [SILENCE_CODE] * (3 + CODES_PER_SECOND)
+            self._render(decoder, pending, False, False)
+            self._render(decoder, pending, True, True)
+        self.evict_prompt("", reference)
 
     def _size_solver_workspace(self) -> None:
         """Keep the per-session flow caches at the number of active Euler steps."""
@@ -208,6 +229,7 @@ class MiniCPMO55Code2Wav(MiniCPMO45Code2Wav):
                 flow_steps=options.get("tts_flow_steps", 10),
                 flow_fp16=options.get("tts_flow_fp16", False),
                 cache_setup=options.get("tts_cache_setup", False),
+                cuda_graphs=options.get("tts_causal_cuda_graphs", False),
             )
 
     def _synthesize(self, items: list[_WorkItem], outputs: list[torch.Tensor]) -> dict[str, _RequestState | None]:

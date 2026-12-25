@@ -2854,7 +2854,14 @@ those slices in batch order using `seq_token_counts` and updates the static
 position tensor before graph replay. The eager forward also accepts
 unconsumed slices. The base profiles remain eager. The two-device
 `minicpmo_5_5_audio_fast.yaml` profile enables decode-only CUDA graphs
-and alternates prefill and decode in the local Thinker scheduler. It places
+in vLLM and alternates prefill and decode in the local Thinker scheduler.
+The optional `minicpmo_duplex_vision_graphs` path replays the native vision
+tower for unpadded frames of one grid size. The separate
+`minicpmo_duplex_prefill_graphs` path records short uniform prefills on
+a single worker after Canvas preparation. Replay refreshes the per-layer
+slot mappings, FlashAttention block tables and recurrent GDN state indices.
+Mixed-length inputs and checkpointed prefills use ordinary execution.
+The profile places
 the entire Thinker on device 0 and shares device 1 between the Talker and
 Code2Wav. Use devices with enough memory for the unsharded Thinker.
 Sliding-window eviction would require replaying the Canvas and recurrent
@@ -2873,6 +2880,14 @@ The default is ten steps in FP32. The fast profile selects five steps
 and FP16 Flow with `tts_flow_steps` and `tts_flow_fp16`. Its optional
 `tts_cache_setup` stores one reference setup snapshot. Each turn receives
 private Flow and HiFT state, and evicting the voice drops its snapshot.
+With `tts_causal_cuda_graphs` enabled, the worker captures recurring
+Flow and causal HiFT shapes and processes up to 50 mel frames per internal
+HiFT block. The vocoder still receives fresh codes and keeps its original
+lookahead and final flush. Graph replay owns private copies of the returned
+state. The fast profiles use a synchronous 25-frame Talker loop on CUDA
+MRv2. The n-gram configuration on stage 1 reserves the loop's output
+slots. The Talker samples each frame autoregressively and stops at the
+first stop control.
 
 For text-to-speech over chat completions, `minicpmo_5_5_turn.yaml` selects
 the separate Turn pipeline. It uses decode-only CUDA graphs for the

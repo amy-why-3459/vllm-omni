@@ -433,6 +433,19 @@ def test_duplex_fast_profile_uses_causal_vocoder_and_decode_graphs():
     assert thinker["tensor_parallel_size"] == 1
     assert thinker["compilation_config"]["cudagraph_mode"] == "FULL_DECODE_ONLY"
     assert thinker["additional_config"]["minicpmo_duplex_split_prefill_decode"] is True
+    assert thinker["additional_config"]["minicpmo_duplex_vision_graphs"] is True
+    assert thinker["additional_config"]["minicpmo_duplex_prefill_graphs"] is True
     vocoder = stages[2].yaml_engine_args["additional_config"]
     assert vocoder["tts_flow_steps"] == 5
+    assert vocoder["tts_causal_cuda_graphs"] is True
     assert vocoder["tts_flow_fp16"] and vocoder["tts_cache_setup"]
+
+
+@pytest.mark.parametrize("profile", ["minicpmo_5_5_turn", "minicpmo_5_5_audio_fast"])
+def test_fast_talker_reserves_a_full_unit_and_stops_on_control(profile):
+    deploy = load_deploy_config(get_deploy_config_path(f"{profile}.yaml"))
+    talker = deploy.stages[1]
+    assert talker.default_sampling_params["stop_token_ids"] == [1]
+    assert talker.async_scheduling is False
+    assert talker.engine_extras["speculative_config"]["method"] == "ngram"
+    assert talker.engine_extras["speculative_config"]["num_speculative_tokens"] == 24

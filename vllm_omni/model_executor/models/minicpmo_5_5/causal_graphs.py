@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
+"""CUDA replay for the native Step-Audio2 causal Flow and HiFT."""
+
+from copy import copy
+
+import torch
+import torch.nn.functional as F
+
+from ..minicpmo_4_5.code2wav.token2wav import _timestep_frequencies
+from .graphs import UnitGraphs
+
+
+def _istft(magnitude: torch.Tensor, phase: torch.Tensor, window: torch.Tensor, hop: int) -> torch.Tensor:
+    """Centered periodic Hann synthesis without torch.istft's device-to-host NOLA check."""
+    n = window.numel()
+    frames = magnitude.shape[-1]
+    length = (frames - 1) * hop + n
+
+    def overlap_add(x):
+        return F.fold(x, (1, length), (1, n), stride=(1, hop))[:, 0, 0, n // 2 : length - n // 2]
+
+    magnitude = magnitude.clamp_max(1e2)
+    spectrum = torch.complex(magnitude * phase.cos(), magnitude * phase.sin())
+    signal = torch.fft.irfft(spectrum, n=n, dim=1)
+    envelope = overlap_add(window.square()[None, :, None].expand(1, n, frames))
+    return overlap_add(signal * window[None, :, None]) / envelope
+
+
+class _Flow:
+    def __init__(self, flow):
+        self.flow = flow
+        self.graphs = UnitGraphs("causal Flow", 12)
+
+    def inference_chunk(self, token, spk, cache, last_chunk, n_timesteps):
+        names = tuple(cache)
+
+        def forward(ids, speaker, *history):
+            mel, updated = self.flow.inference_chunk(
+                token=ids,
+                spk=speaker,
+                cache=dict(zip(names, history, strict=True)),
+                last_chunk=last_chunk,
+                n_timesteps=n_timesteps,
+            )
+            return mel, *(updated[name] for name in names)
+
+        mel, *history = self.graphs.run((names, last_chunk, n_timesteps), forward, token, spk, *cache.values())
+        return mel, dict(zip(names, history, strict=True))
+
+
+def enable_causal_graphs(decoder) -> None:
+    """Keep setup, history trimming, pitch/phase, silence gating and final flush in the native implementation."""
+    model = copy(decoder.hift)
+    hop = model.istft_params["hop_len"]
+    if (model.istft_params["n_fft"], hop) != (16, 4):
+        raise ValueError("Expected MiniCPM-o 5.5 causal HiFT's 16-point transform and 4-sample hop")
+    model.stft_window = model.stft_window.to(decoder.device)
+    model._istft = lambda magnitude, phase: _istft(magnitude, phase, model.stft_window, hop)
+    decode = model.decode
+    graphs = UnitGraphs("causal HiFT", 12)
+
+    def decode_chunk(x, s, finalize=True):
+        # Step-Audio allocates causal convolution padding on the default device.
+        with torch.device(x.device):
+            return graphs.run(finalize, lambda mel, source: (decode(mel, source, finalize=finalize),), x, s)[0]
+
+    model.decode = decode_chunk
+    decoder.bounded_vocoder.model = model
+    # Consume a normal 25-code unit in one pass. Each stream still owns its
+    # pitch history, source offsets and eight-frame algorithmic delay.
+    decoder.bounded_vocoder.block_frames = 50
+    # Step-Audio creates this table on the CPU inside each solver step.
+    embedder = decoder.flow.decoder.estimator.t_embedder
+    freqs = _timestep_frequencies(embedder.frequency_embedding_size).to(decoder.device)
+
+    def timestep_embedding(t, dim):
+        phase = t[:, None] * freqs.to(t)[None]
+        return torch.cat((phase.cos(), phase.sin()), -1)
+
+    embedder.timestep_embedding = timestep_embedding
+    flow = copy(decoder.flow)
+    flow.inference_chunk = _Flow(decoder.flow).inference_chunk
+    decoder.flow = flow
