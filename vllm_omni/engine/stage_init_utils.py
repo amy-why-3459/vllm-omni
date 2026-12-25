@@ -1322,6 +1322,8 @@ def _project_omni_stage_engine_args(
             "quantization" if isinstance(quantization_config, str) and not is_diffusion else "quantization_config"
         )
         engine_args[quantization_key] = copy.deepcopy(quantization_config)
+        if not is_diffusion and isinstance(quantization_config, Mapping) and stage_config.quantization_method:
+            engine_args["quantization"] = stage_config.quantization_method
 
     return engine_args
 

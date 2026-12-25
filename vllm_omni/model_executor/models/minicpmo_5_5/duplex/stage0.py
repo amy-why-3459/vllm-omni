@@ -55,8 +55,10 @@ class DuplexSlotTokenIds:
 
 
 class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
-    def __init__(self, stage_model, *, model_path: str, device: str):
-        super().__init__(stage_model, model_path=model_path, device=device)
+    def __init__(self, stage_model, *, model_path: str, device: str, early_cpu_preprocessing: bool = False):
+        super().__init__(
+            stage_model, model_path=model_path, device=device, early_cpu_preprocessing=early_cpu_preprocessing
+        )
         if self.processor is None:
             raise ValueError("MiniCPM-o 5.5 requires a streaming processor")
         self.slot_ids = None

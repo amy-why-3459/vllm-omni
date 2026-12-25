@@ -2867,6 +2867,18 @@ Code2Wav. Use devices with enough memory for the unsharded Thinker.
 Sliding-window eviction would require replaying the Canvas and recurrent
 state. The Talker uses 1D rotary positions.
 
+On devices with native block FP8 support, select
+`--deploy-config vllm_omni/deploy/minicpmo_5_5_audio_fp8.yaml` to quantize
+the Thinker's routed experts at load time. The rest of the Thinker and the
+two speech stages keep the fast profile's precision and device placement.
+This configuration also overlaps the encoders and prepares camera frames
+on the CPU as soon as they arrive. Early preprocessing is limited to TP1.
+The streaming audio encoder uses pinned host transfers. The incremental
+filterbank reuses unchanged STFT frames after a bitwise self-check against
+the checkpoint processor. If that check fails, it recomputes the window.
+For a new accelerator, check the selected MoE kernel and compare response
+accuracy and busy RTF with the BF16 profile on the same sessions.
+
 In tool sessions a spoken slot with no condition ends at the Thinker.
 The `<|tts_pad|>` token is a Talker condition. It travels with its own
 hidden row even when the slot contains no text. A turn end closes the text condition and
@@ -2884,7 +2896,12 @@ With `tts_causal_cuda_graphs` enabled, the worker captures recurring
 Flow and causal HiFT shapes and processes up to 50 mel frames per internal
 HiFT block. The vocoder still receives fresh codes and keeps its original
 lookahead and final flush. Graph replay owns private copies of the returned
-state. The fast profiles use a synchronous 25-frame Talker loop on CUDA
+state. The causal graph path bypasses the eager TorchDynamo wrapper on
+the StepAudio2 chunk encoder to avoid retracing live input shapes. The FP8
+profile sets `tts_warmup_variable_chunks` to cover partial first and final
+blocks for the bundled voice. This consumes extra startup time and GPU
+memory. Other reference lengths may still need new graphs.
+The fast profiles use a synchronous 25-frame Talker loop on CUDA
 MRv2. The n-gram configuration on stage 1 reserves the loop's output
 slots. The Talker samples each frame autoregressively and stops at the
 first stop control.
