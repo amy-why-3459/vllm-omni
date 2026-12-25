@@ -84,3 +84,23 @@ MINICPMO_5_5_TURN_PIPELINE = replace(
         MINICPMO_5_5_AUDIO_PIPELINE.stages[2],
     ),
 )
+
+
+def resolve_minicpmo_5_5_pipeline(hf_config: object | None) -> PipelineConfig | None:
+    """Use the same topology for checkpoint discovery and explicit deployment."""
+    if hf_config is not None and not _is_o55(hf_config):
+        return None
+
+    from vllm_omni.config.stage_config import _DEPLOY_DIR, resolve_deploy_yaml
+
+    name = "minicpmo_5_5.yaml"
+    selected = resolve_deploy_yaml(_DEPLOY_DIR / name)["pipeline"]
+    pipeline = {
+        "minicpmo_5_5_audio": MINICPMO_5_5_AUDIO_PIPELINE,
+        "minicpmo_5_5_turn": MINICPMO_5_5_TURN_PIPELINE,
+    }[selected]
+    return replace(
+        pipeline,
+        hf_architectures=MINICPMO_5_5_PIPELINE.hf_architectures,
+        default_deploy_config_name=name,
+    )

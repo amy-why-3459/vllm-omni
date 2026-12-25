@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from tests.helpers.stage_config import get_deploy_config_path
-from vllm_omni.config.pipeline_registry import OMNI_PIPELINES
+from vllm_omni.config.pipeline_registry import OMNI_PIPELINES, resolve_pipeline_config
 from vllm_omni.config.stage_config import load_deploy_config, merge_pipeline_deploy
 from vllm_omni.engine.duplex.config import DuplexSessionConfig
 from vllm_omni.engine.duplex.contracts import DuplexFence
@@ -21,14 +21,54 @@ from vllm_omni.model_executor.models.minicpmo_5_5.duplex.tools import TOOLS, too
 pytestmark = [pytest.mark.core_model, pytest.mark.cpu]
 
 
-def test_pipeline():
-    pipeline = OMNI_PIPELINES["minicpmo_5_5"]
-    cfg = SimpleNamespace(text_model_type="qwen3_5_moe_text")
+@pytest.mark.parametrize("mode", [None, "duplex", "turn"])
+def test_default_pipeline(monkeypatch, mode):
+    from vllm_omni.config.config_factory import StageConfigFactory
+
+    key = "VLLM_OMNI_MINICPMO_5_5_SESSION_MODE"
+    if mode is None:
+        monkeypatch.delenv(key, raising=False)
+    else:
+        monkeypatch.setenv(key, mode)
+    mode = mode or "duplex"
+    cfg = SimpleNamespace(text_model_type="qwen3_5_moe_text", architectures=["MiniCPMO"])
+    monkeypatch.setattr(StageConfigFactory, "get_hf_config", lambda **kw: cfg)
+    monkeypatch.setattr(StageConfigFactory, "try_infer_model_type", lambda **kw: "minicpmo")
+    explicit_path = get_deploy_config_path("minicpmo_5_5.yaml")
+    pipeline = StageConfigFactory.get_pipeline_config("checkpoint", True)
+    explicit = StageConfigFactory.get_pipeline_config("checkpoint", True, explicit_path)
+    assert pipeline.default_deploy_config_name == "minicpmo_5_5.yaml"
+    assert pipeline.stages == explicit.stages
     assert pipeline.hf_config_predicate(cfg)
-    assert not pipeline.hf_config_predicate(SimpleNamespace(text_model_type="qwen3"))
+    assert resolve_pipeline_config("minicpmo_5_5", SimpleNamespace(text_model_type="qwen3")) is None
     assert {"MiniCPMO", "MiniCPMO5_5"}.issubset(pipeline.hf_architectures)
-    deploy = load_deploy_config(get_deploy_config_path("minicpmo_5_5.yaml"))
-    assert len(merge_pipeline_deploy(pipeline, deploy)) == 1
+    deploy = load_deploy_config(explicit_path)
+    assert deploy.session_mode == mode
+    assert deploy.pipeline == pipeline.model_type == explicit.model_type
+    assert (pipeline.duplex_plugin is not None) == (mode == "duplex")
+    assert deploy.cuda_mps == (mode == "turn")
+    stages = merge_pipeline_deploy(pipeline, deploy)
+    assert len(stages) == 3
+    assert all(stage.session_mode == mode for stage in stages)
+    assert stages[0].yaml_engine_args["max_num_seqs"] == (64 if mode == "turn" else 8)
+    assert deploy.stages[2].num_replicas == (2 if mode == "turn" else 1)
+    assert stages[0].yaml_engine_args["quantization_config"]["moe"] == "fp8_per_block"
+    graphs = stages[0].yaml_engine_args["compilation_config"]
+    if mode == "turn":
+        assert graphs["cudagraph_mode"] == "FULL_AND_PIECEWISE"
+        assert max(graphs["decode_cudagraph_capture_request_sizes"]) == 64
+        assert max(graphs["prefill_cudagraph_capture_token_sizes"]) == 2048
+        text_config = stages[0].yaml_engine_args["hf_overrides"]["text_config"]
+        assert text_config["architectures"] == ["Qwen3_5MoeForCausalLM"]
+        assert stages[0].sampling_constraints["stop_token_ids"] == [248101, 248046]
+        extra = deploy.connectors["connector_of_shared_memory"]["extra"]
+        assert extra["codec_chunk_frames"] == 50
+        assert extra["token2wav_n_timesteps"] == 8
+        assert extra["token2wav_cfg_rate"] == 0.25
+    else:
+        assert graphs["cudagraph_mode"] == "FULL_DECODE_ONLY"
+        assert deploy.duplex_session.max_sessions == 8
+        assert stages[0].yaml_engine_args["additional_config"]["minicpmo_duplex_prefill_graphs"]
 
 
 def test_canvas_chunked_prefill_and_decode():
@@ -271,9 +311,12 @@ def test_text_top_k_includes_tied_tokens(sampling_draws):
 
 @pytest.mark.parametrize("audio", [False, True])
 def test_deployment_modalities(audio):
-    name = "minicpmo_5_5_audio" if audio else "minicpmo_5_5"
-    pipeline = OMNI_PIPELINES[name]
-    deploy = load_deploy_config(get_deploy_config_path(name + ".yaml"))
+    from vllm_omni.model_executor.models.minicpmo_5_5.pipeline import MINICPMO_5_5_PIPELINE
+
+    pipeline = OMNI_PIPELINES["minicpmo_5_5_audio"] if audio else MINICPMO_5_5_PIPELINE
+    deploy = load_deploy_config(get_deploy_config_path("minicpmo_5_5_audio.yaml"))
+    if not audio:
+        deploy.stages = deploy.stages[:1]
     stages = merge_pipeline_deploy(pipeline, deploy)
     expected_devices = ["0,1", "0", "1"] if audio else ["0,1"]
     assert [stage.yaml_runtime["devices"] for stage in stages] == expected_devices
@@ -496,6 +539,68 @@ def test_high_concurrency_turn_profile():
     assert all(size % width == 0 for size in sizes)
     assert max(sizes) == width * thinker.yaml_engine_args["max_num_seqs"]
     assert talker.session_mode == vocoder.session_mode == "turn"
+
+
+@pytest.mark.parametrize("mode", ["RGB", "L", "RGBA"])
+def test_packed_camera_pixels_match_bicubic_reference(mode):
+    import numpy as np
+    from PIL import Image
+
+    from vllm_omni.model_executor.models.minicpmo_5_5.duplex.vision import prepare_frame
+
+    data = np.random.default_rng(13).integers(0, 256, size=(361, 639, 3), dtype=np.uint8)
+    frame = Image.fromarray(data).convert(mode)
+    rows, cols = frame_grid(*frame.size)
+    rgb = frame.convert("RGB").resize((cols * 14, rows * 14), Image.Resampling.BICUBIC)
+    reference = torch.from_numpy(np.array(rgb, dtype=np.float32))
+    reference.div_(255).sub_(0.5).div_(0.5)
+    reference = reference.reshape(rows, 14, cols, 14, 3).permute(4, 1, 0, 2, 3)
+    pixels = prepare_frame(frame)["pixel_values"][0][0]
+    assert pixels.is_contiguous()
+    assert torch.equal(pixels, reference.reshape(3, 14, -1))
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+def test_byte_camera_upload_matches_pillow(monkeypatch, scale):
+    from io import BytesIO
+
+    import numpy as np
+    from PIL import Image
+
+    from vllm_omni.model_executor.models.minicpmo_4_5.duplex.stage0 import MiniCPMO45Stage0DuplexRuntime
+    from vllm_omni.model_executor.models.minicpmo_5_5.duplex.stage0 import MiniCPMO55Stage0DuplexRuntime
+
+    shape = (360 * scale - 1, 640 * scale - 1, 3)
+    data = np.random.default_rng(5).integers(0, 256, size=shape, dtype=np.uint8)
+    buffer = BytesIO()
+    Image.fromarray(data).save(buffer, format="JPEG")
+    image = Image.open(BytesIO(buffer.getvalue()))
+    rows, cols = frame_grid(*image.size)
+    size = (cols * 14, rows * 14)
+    image.draft("RGB", size)
+    assert image.size == ((640, 360) if scale == 2 else (639, 359))
+    expected = np.asarray(image.convert("RGB").resize(size, Image.Resampling.BICUBIC))
+
+    # Exercise the worker's staging and normalization with a CPU destination.
+    allocate = torch.empty
+
+    def host_buffer(*args, **kwargs):
+        assert kwargs.pop("pin_memory")
+        return allocate(*args, **kwargs)
+
+    worker = object.__new__(MiniCPMO55Stage0DuplexRuntime)
+    worker._scaled_jpeg = worker._pinned_camera_bytes = True
+    worker.device = "cpu"
+    with monkeypatch.context() as patch:
+        patch.setattr(torch, "empty", host_buffer)
+        frames = worker._preprocess_frames([Image.open(BytesIO(buffer.getvalue()))])
+    monkeypatch.setattr(MiniCPMO45Stage0DuplexRuntime, "_encode_processed_vision_batch", lambda self, items: items)
+    encoded = worker._encode_processed_vision_batch(frames)
+    assert frames[0]["pixel_values"][0][0].dtype == torch.uint8
+    assert encoded[0]["tgt_sizes"][0].tolist() == [[rows, cols]]
+    pixels = encoded[0]["pixel_values"][0][0]
+    unpacked = pixels.view(3, 14, rows, cols, 14).permute(2, 1, 3, 4, 0).reshape(*expected.shape)
+    assert torch.equal(unpacked, torch.tensor(expected, dtype=torch.float32).div_(255).sub_(0.5).div_(0.5))
 
 
 @pytest.mark.parametrize("fmt", ["JPEG", "PNG"])

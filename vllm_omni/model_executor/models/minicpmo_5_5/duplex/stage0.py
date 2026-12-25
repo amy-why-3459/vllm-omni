@@ -17,7 +17,7 @@ from vllm_omni.model_executor.models.minicpmo_4_5.duplex.stage0 import MiniCPMO4
 from .config import OPTIONS_KEY, DuplexOptions
 from .plugin import vision_slots
 from .tools import CONTEXT
-from .vision import prepare_frame
+from .vision import normalize_pixels, prepare_frame
 
 
 @dataclass(frozen=True)
@@ -58,6 +58,8 @@ class DuplexSlotTokenIds:
 class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
     _reuse_running_vision = True
     _scaled_jpeg = False
+    _pinned_camera_bytes = False
+    _camera_lut: torch.Tensor | None = None
     _marker_ids = frozenset()
     _cache_markers = False
     _cache_ref_audio = False
@@ -78,6 +80,7 @@ class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
         config = getattr(stage_model, "config", None)
         self._scaled_jpeg = getattr(config, "duplex_scaled_jpeg", False) is True
         self._overlap_camera_decode = self._scaled_jpeg
+        self._pinned_camera_bytes = early_cpu_preprocessing and torch.device(device).type == "cuda"
         self._cache_ref_audio = getattr(config, "duplex_cache_ref_audio", False) is True
 
         if self._cache_markers and getattr(config, "duplex_cache_silent_prefix", False) is True:
@@ -167,7 +170,26 @@ class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
         return super()._decode_video_frames_payload(payload, lazy_jpeg=self._scaled_jpeg)
 
     def _preprocess_frames(self, frames: list[Image.Image]) -> list[dict]:
-        return [prepare_frame(frame, scaled_jpeg=self._scaled_jpeg) for frame in frames]
+        return [
+            prepare_frame(frame, scaled_jpeg=self._scaled_jpeg, pinned_bytes=self._pinned_camera_bytes)
+            for frame in frames
+        ]
+
+    def _upload_camera_frame(self, frame):
+        # GPU scalar division can round differently at a BF16 boundary.
+        # Use the CPU processor's exact normalization for every byte value.
+        if self._camera_lut is None:
+            values = torch.arange(256, device="cpu", dtype=torch.float32)
+            self._camera_lut = normalize_pixels(values).to(self.device)
+        # A 5.5 frame is one unsliced grid. Preserve the CPU size metadata
+        # for shape selection and leave the prefetched frame intact.
+        pixels = frame["pixel_values"][0][0].to(self.device, non_blocking=True)
+        return {**frame, "pixel_values": [[self._camera_lut[pixels.int()]]]}
+
+    def _encode_processed_vision_batch(self, processed):
+        if self._pinned_camera_bytes:
+            processed = [self._upload_camera_frame(frame) for frame in processed]
+        return super()._encode_processed_vision_batch(processed)
 
     def _vision_block_length(self, grid: torch.Tensor) -> int:
         return vision_slots((int(grid[0]), int(grid[1]))) - 2
