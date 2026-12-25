@@ -2920,6 +2920,18 @@ Supply per-request reference audio for voice cloning. Use the standalone
 The fast profiles change the synthesis configuration,
 so compare quality as well as latency before deploying them.
 
+For high-concurrency verbatim speech use
+`--deploy-config vllm_omni/deploy/minicpmo_5_5_turn_throughput.yaml`.
+This profile needs two large-memory CUDA devices and the NVIDIA MPS
+control daemon on the executable path. The Thinker verifies up to 15
+prompt n-gram tokens per step. The Talker shares its GPU. Two Code2Wav
+replicas share the other GPU and receive 50-code chunks, which can delay
+the first packet at low load. Reference-based routing preserves cache
+locality. Use the TTS template with greedy text decoding. The Talker
+samples separately at temperature 0.65. The batched vocoder uses nine
+solver steps and a classifier-free guidance rate of 0.3. Omit
+`token2wav_cfg_rate` to keep the checkpoint's guidance rate.
+
 ## Realtime-Venus delegation speech condition
 
 Realtime-Venus selects the native duplex engine by default through
