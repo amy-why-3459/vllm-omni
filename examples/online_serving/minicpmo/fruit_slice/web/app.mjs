@@ -1,0 +1,344 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
+import {Round, ROUND, names, fruitNames, BOMB} from './engine.mjs'
+import {Painter, loaded} from './painter.mjs'
+import {replay} from './recording.mjs'
+import {RealtimePlayer} from './realtime.mjs'
+
+const $ = id => document.getElementById(id)
+const panel = $('panel'), field = $('field')
+const settings = key => {
+  try { return localStorage.getItem('slice55.' + key) } catch { return null }
+}
+const save = (key, value) => {
+  try { localStorage.setItem('slice55.' + key, value) } catch { /* private window */ }
+}
+let mode = 'home', round, painter, ai, frameId, lastFrame, drag, audio, connecting = false
+let sound = settings('sound') !== 'off'
+let best = Number(settings('best')) || 0
+$('best').textContent = best
+const isLocal = ['127.0.0.1','localhost','[::1]'].includes(location.hostname)
+const localEndpoint = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/v1/realtime'
+$('endpoint').value = isLocal ? localEndpoint : 'ws://127.0.0.1:18755/v1/realtime'
+$('model').value = settings('model') || 'minicpmo-5.5'
+for (const name of fruitNames) {
+  $('target').add(new Option(name, name))
+  $('liveTarget').add(new Option('只切' + name, name))
+}
+const taskFor = name => name ? '只切' + name : ''
+for (let i = 0; i < 25; i++) {
+  const star = document.createElement('i')
+  const size = 9 + Math.random()*23
+  star.style.cssText = 'left:' + Math.random()*100 + '%;top:' + (i < 15 ? 62 + Math.random()*35 : 12 + Math.random()*43) +
+    '%;width:' + size + 'px;height:' + size + 'px;animation-delay:-' + Math.random()*8 + 's'
+  $('glints').append(star)
+}
+
+// Short filtered-noise bursts for blade, pulp impact and bomb.
+function unlock() {
+  if (!sound || !window.AudioContext) return
+  audio ??= new AudioContext()
+  if (audio.state === 'suspended') audio.resume().catch(() => {})
+}
+function effect(type) {
+  if (!sound || !audio) return
+  const boom = type === 'bomb'
+  const len = boom ? .45 : type === 'slice' ? .15 : .055
+  const buf = audio.createBuffer(1, Math.ceil(audio.sampleRate*len), audio.sampleRate)
+  const samples = buf.getChannelData(0)
+  for (let i=0; i<samples.length; i++) samples[i] = Math.random()*2-1
+  const source = audio.createBufferSource()
+  const filter = audio.createBiquadFilter()
+  const gain = audio.createGain()
+  const t = audio.currentTime
+  source.buffer = buf
+  filter.type = boom ? 'lowpass' : 'bandpass'
+  filter.frequency.setValueAtTime(boom ? 580 : 3500, t)
+  filter.frequency.exponentialRampToValueAtTime(boom ? 65 : 410,t+len)
+  gain.gain.setValueAtTime(boom ? .9 : .24,t)
+  gain.gain.exponentialRampToValueAtTime(.001,t+len)
+  source.connect(filter).connect(gain).connect(audio.destination)
+  source.start()
+}
+function soundIcon() {
+  $('sound').setAttribute('aria-label', sound ? '关闭音效' : '开启音效')
+  $('sound').querySelector('use').setAttribute('href', sound ? '#i-sound' : '#i-mute')
+}
+soundIcon()
+$('sound').onclick = () => {
+  sound = !sound
+  save('sound', sound ? 'on' : 'off')
+  soundIcon()
+  unlock()
+  effect('click')
+}
+function show(section, heading) {
+  for (const tab of ['guide','setup','break']) $(tab).hidden = tab !== section
+  $('heading').textContent = heading
+  if (!panel.open) panel.showModal()
+  panel.scrollTop = 0
+}
+const modelMessages = {
+  queued: '正在排队等待 GPU，分配后会自动加载模型。',
+  loading: '正在加载模型，就绪后即可开始。',
+  ready: '本地模型已就绪',
+  unavailable: '推理服务暂时不可用，正在自动重试。',
+  offline: '本地推理服务未启动。启动后这里会自动更新。',
+}
+let statusTimer, statusRequest, availability
+function syncConnect() {
+  if (connecting) return
+  const needsTarget = !$('target').value && !$('mic').checked
+  $('connect').disabled = !!availability || needsTarget
+  $('connect').textContent = availability || (needsTarget ? '请先选择水果' : '连接并开始')
+}
+$('target').onchange = syncConnect
+$('mic').onchange = () => {
+  $('micHelp').hidden = !$('mic').checked
+  $('target').options[0].text = $('mic').checked ? '等我用语音指定' : '请选择一种水果'
+  syncConnect()
+}
+function stopStatus() {
+  clearTimeout(statusTimer)
+  statusRequest?.abort()
+  $('availability').hidden = true
+}
+function watchModel() {
+  stopStatus()
+  const line = $('availability')
+  const local = isLocal && $('endpoint').value.trim() === localEndpoint
+  availability = local ? '检查模型…' : ''
+  syncConnect()
+  if (!local) return
+  statusRequest = new AbortController()
+  const {signal} = statusRequest
+  async function check() {
+    try {
+      const res = await fetch('/api/model-status', {cache:'no-store', signal})
+      if (!res.ok) throw Error()
+      const {state} = await res.json()
+      if (signal.aborted) return
+      if (!Object.hasOwn(modelMessages, state)) throw Error()
+      line.hidden = false
+      line.dataset.state = state
+      if (line.textContent !== modelMessages[state]) line.textContent = modelMessages[state]
+      availability = state === 'ready' ? '' : state === 'queued' ? '等待 GPU…' : '等待模型…'
+      syncConnect()
+      statusTimer = setTimeout(check, 4000)
+    } catch {
+      // Static hosting and older proxies may have no status API.
+      if (signal.aborted) return
+      line.hidden = true
+      availability = ''
+      syncConnect()
+    }
+  }
+  check()
+}
+$('endpoint').oninput = watchModel
+function stopAI() {
+  stopStatus()
+  ai?.close()
+  ai = null
+  connecting = false
+  $('connect').textContent = '连接并开始'
+  for (const id of ['demo','connect','mic','model','endpoint','target']) $(id).disabled = false
+}
+function showHome() {
+  stopAI()
+  cancelAnimationFrame(frameId)
+  panel.close()
+  drag = round = painter = null
+  mode = 'home'
+  $('round').hidden = $('pause').hidden = true
+  $('home').hidden = $('help').hidden = false
+  $('best').textContent = best
+}
+function showAI(reason = '', checkStatus = true) {
+  showHome()
+  $('error').textContent = reason
+  $('error').hidden = !reason
+  if (reason) $('settings').open = true
+  show('setup','AI 挑战')
+  if (checkStatus) watchModel()
+}
+function closeDialog() {
+  if (mode === 'paused') resume()
+  else showHome()
+}
+panel.oncancel = e => { e.preventDefault(); closeDialog() }
+$('close').onclick = $('understood').onclick = closeDialog
+$('homeBtn').onclick = showHome
+$('help').onclick = () => show('guide','怎么玩')
+$('ai').onclick = () => showAI()
+$('play').onclick = () => start('hand')
+$('demo').onclick = () => start('demo')
+$('connect').onclick = () => start('ai')
+$('restart').onclick = () => start(round.mode)
+$('pause').onclick = pause
+$('resume').onclick = resume
+
+function changeTarget(name, voice = false) {
+  const kind = fruitNames.indexOf(name)
+  if (kind < 0 || mode !== 'playing' || round.mode !== 'ai') return false
+  if (round.target !== kind) {
+    round.target = kind
+    $('target').value = $('liveTarget').value = name
+    $('hint').textContent = ''
+    if (!voice) ai.changeTask(taskFor(name))
+  }
+  $('log').textContent = (voice ? '听到了，' : '目标已设置，') + taskFor(name)
+  return true
+}
+$('liveTarget').onchange = () => changeTarget($('liveTarget').value)
+
+function start(which) {
+  if (connecting) return
+  unlock()
+  effect('click')
+  if (which === 'ai') showAI('', false)
+  else showHome()
+  const task = taskFor($('target').value)
+  const target = which === 'ai' ? fruitNames.indexOf($('target').value) : -1
+  const begin = () => {
+    if (which === 'ai') {
+      connecting = false
+      save('model', $('model').value.trim())
+    }
+    panel.close()
+    mode = 'playing'
+    $('home').hidden = $('help').hidden = true
+    $('round').hidden = $('pause').hidden = false
+    $('live').hidden = which === 'hand'
+    $('liveTarget').hidden = which !== 'ai'
+    $('liveTarget').value = $('target').value
+    $('combo').hidden = true
+    $('player').textContent = which === 'demo' ? '实机回放 · 只切' + fruitNames[replay.target]
+      : 'MiniCPM-o 5.5' + ($('mic').checked ? ' · 语音开启' : '')
+    $('log').textContent = which === 'demo' ? 'MiniCPM-o 5.5' : task || '等待语音指定水果'
+    $('hint').textContent = which === 'hand' ? '划过水果，躲开炸弹！' : ''
+    if (which === 'ai' && target < 0) $('hint').textContent = '请说“只切西瓜”或点上方选择'
+    round = new Round(which, target, (f, angle, points) => {
+      painter.split(f,angle,points,round.elapsed)
+      effect(f.kind === BOMB ? 'bomb' : 'slice')
+      if (which !== 'hand') $('log').textContent = '切中 ' + f.id + ' 号' + names[f.kind] + '  ·  ' + (points>0?'+':'') + points
+    }, which === 'demo' ? replay : null)
+    painter = new Painter(field)
+    lastFrame = performance.now()
+    tick(lastFrame)
+  }
+  if (which !== 'ai') {
+    loaded.then(() => { if (mode === 'home' && !panel.open) begin() }).catch(() => showAI('游戏图片加载失败，请刷新页面。'))
+    return
+  }
+  connecting = true
+  $('connect').textContent = '连接中…'
+  for (const id of ['demo','connect','mic','model','endpoint','target']) $(id).disabled = true
+  const client = ai = new RealtimePlayer({
+    endpoint: $('endpoint').value.trim(), model: $('model').value.trim(), task,
+    snapshot: () => painter.snapshot(), onReady: begin,
+    onTarget: name => changeTarget(name, true),
+    onListening: active => {
+      $('log').textContent = active ? '正在听新的目标…' : '没听清，继续只切' + fruitNames[round.target]
+    },
+    onCall: id => {
+      const result = round.cut(id)
+      if (result.error === 'wrong_target') $('log').textContent = '已跳过' + result.fruit + '，只切' + result.target
+      if (result.error === 'not_visible') $('log').textContent = id + ' 号已离场，等待下一刀'
+      return result
+    },
+    onError: err => showAI(err),
+  })
+  loaded.then(() => { if (!client.closed) client.connect($('mic').checked) }).catch(() => showAI('图片加载失败，请刷新页面。'))
+}
+
+function tick(now) {
+  if (mode !== 'playing') return
+  const dt = Math.max(0, (now - lastFrame) / 1000)
+  lastFrame = now
+  const before = round.nextCall
+  if (round.mode !== 'ai' || round.target >= 0) round.step(dt, painter.w, painter.h)
+  if (round.replay && before !== round.nextCall) {
+    const call = replay.calls[round.nextCall-1]
+    if (!call.hit) $('log').textContent = call.id + ' 号未命中'
+  }
+  painter.draw(round)
+  const seconds = Math.ceil(ROUND - round.elapsed)
+  $('time').textContent = seconds
+  $('time').parentNode.classList.toggle('urgent', seconds <= 10)
+  $('score').textContent = round.score
+  $('combo').hidden = round.combo < 2
+  if (round.combo >= 2) $('combo').textContent = round.combo + ' 连击！'
+  if (round.elapsed > 2 || round.hits) $('hint').textContent = ''
+  if (seconds <= 0) end()
+  else frameId = requestAnimationFrame(tick)
+}
+function pause() {
+  if (mode !== 'playing') return
+  mode = 'paused'
+  ai?.pause(true)
+  drag = null
+  cancelAnimationFrame(frameId)
+  $('result').hidden = true
+  $('resume').hidden = false
+  show('break','游戏暂停')
+}
+function resume() {
+  if (mode !== 'paused') return
+  panel.close()
+  mode = 'playing'
+  ai?.pause(false)
+  lastFrame = performance.now()
+  frameId = requestAnimationFrame(tick)
+}
+function end() {
+  mode = 'done'
+  stopAI()
+  drag = null
+  const record = round.mode !== 'demo' && round.score > best
+  if (record) { best = round.score; save('best', best) }
+  $('result').hidden = false
+  $('resume').hidden = true
+  $('restart').textContent = round.mode === 'demo' ? '重新观看' : '再来一局'
+  $('award').textContent = record ? '新纪录！' : round.mode === 'demo' ? '回放得分' : '本局得分'
+  $('total').textContent = round.score
+  $('stats').textContent = '切中 ' + round.hits + ' 颗  ·  最高 ' + round.peak + ' 连击  ·  炸弹 ' + round.bombs + ' 次'
+  show('break', round.mode === 'demo' ? '回放结束' : '时间到！')
+}
+const point = e => ({x:e.clientX,y:e.clientY})
+field.onpointerdown = e => {
+  if (mode !== 'playing' || !round.hand || !e.isPrimary || e.button !== 0) return
+  field.setPointerCapture(e.pointerId)
+  drag = point(e)
+  round.swipe(drag,drag)
+}
+field.onpointermove = e => {
+  if (!drag || !e.isPrimary || mode !== 'playing') return
+  const p = point(e)
+  painter.streak(drag,p,round.elapsed)
+  round.swipe(drag,p)
+  drag = p
+}
+field.onpointerup = field.onpointercancel = field.onlostpointercapture = e => { if (e.isPrimary) drag = null }
+window.addEventListener('keydown', e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+  if (mode === 'playing' && round.hand && /^[1-9]$/.test(e.key)) round.cut(Number(e.key))
+  if (mode === 'playing' && (e.key === 'Escape' || e.code === 'Space')) {
+    e.preventDefault()
+    pause()
+  } else if (mode === 'paused' && e.code === 'Space') { e.preventDefault(); resume() }
+})
+window.addEventListener('resize', () => {
+  if (!painter) return
+  painter.resize()
+  painter.draw(round)
+})
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return
+  if (connecting) showHome()
+  else pause()
+})
+window.addEventListener('pagehide', showHome)
+if (new URLSearchParams(location.search).get('replay') === '1') {
+  loaded.then(() => { if (mode === 'home' && !panel.open) start('demo') })
+}
