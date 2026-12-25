@@ -23,6 +23,7 @@ logger = init_logger(__name__)
 # A held request is never decode-eligible during that schedule() call.
 _HELD_DECODE_STEP = sys.maxsize
 _ROTATION_CONFIG_KEY = "minicpmo_duplex_split_prefill_decode"
+_ADMISSION_CONFIG_KEY = "minicpmo_duplex_max_prefill_admissions"
 _DUPLEX_THINKERS = frozenset({"MiniCPMO45OmniForConditionalGeneration", "MiniCPMO55OmniForConditionalGeneration"})
 
 
@@ -34,8 +35,9 @@ class LocalPDRotator:
     the running list or any waiting queue bypass rotation for that step.
     """
 
-    def __init__(self, *, decode_next: bool = True) -> None:
+    def __init__(self, *, decode_next: bool = True, max_prefill_admissions: int | None = None) -> None:
         self.decode_next = decode_next
+        self.max_prefill_admissions = max_prefill_admissions
 
     @classmethod
     def from_vllm_config(cls, vllm_config: VllmConfig) -> LocalPDRotator | None:
@@ -59,7 +61,10 @@ class LocalPDRotator:
                 _ROTATION_CONFIG_KEY,
             )
             return None
-        return cls()
+        limit = vllm_config.additional_config.get(_ADMISSION_CONFIG_KEY)
+        if limit is not None and (type(limit) is not int or limit < 1):
+            raise ValueError(f"{_ADMISSION_CONFIG_KEY} must be a positive integer")
+        return cls(max_prefill_admissions=limit)
 
     def _first_prefill_chunk_size(self, scheduler: OmniARScheduler, request: Request) -> int | None:
         """Match the upstream waiting budget when the running decodes are held.
@@ -262,6 +267,17 @@ class LocalPDRotator:
             saved_max_num_active_reqs = scheduler.max_num_active_reqs
             saved_prefill_capacity_bound = scheduler.prefill_capacity_bound
             scheduler.max_num_active_reqs = 0
+        elif next_decode is True and self.max_prefill_admissions is not None:
+            # Bound new prefills on this step only. A burst of dissimilar
+            # appends otherwise creates rare, expensive eager GDN layouts.
+            # Paused streams retain their slots. Decode and ordinary chat
+            # keep the original admission policy.
+            active = len(scheduler.running) + scheduler.num_waiting_for_streaming_input
+            limit = active + self.max_prefill_admissions
+            if limit < scheduler.max_num_active_reqs:
+                saved_max_num_active_reqs = scheduler.max_num_active_reqs
+                saved_prefill_capacity_bound = scheduler.prefill_capacity_bound
+                scheduler.max_num_active_reqs = limit
         try:
             yield
             if next_decode is not None:

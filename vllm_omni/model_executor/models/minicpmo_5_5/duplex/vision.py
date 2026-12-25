@@ -10,15 +10,20 @@ from vllm.model_executor.models.idefics2_vision_model import Idefics2VisionEmbed
 from .plugin import frame_grid
 
 
-def prepare_frame(frame: Image.Image) -> dict:
+def prepare_frame(frame: Image.Image, *, scaled_jpeg: bool = False) -> dict:
     """Pack one RGB frame in row-major NaViT patch order.
 
-    Match the checkpoint's PIL bicubic resampling. Tensor interpolation can
-    differ by two RGB levels and alter MoE routing even with the same grid.
+    The default follows the checkpoint's PIL bicubic resampling. Scaled
+    JPEG decoding trades exact pixel values for lower processing latency.
     """
     rows, cols = frame_grid(*frame.size)
     patch = 14
-    image = frame.convert("RGB").resize((cols * patch, rows * patch), Image.Resampling.BICUBIC)
+    target = (cols * patch, rows * patch)
+    if scaled_jpeg and frame.format == "JPEG":
+        # Compute the grid *before* requesting a scaled IDCT. JPEG draft
+        # dimensions round odd edges up. Keep the original field of view.
+        frame.draft("RGB", target)
+    image = frame.convert("RGB").resize(target, Image.Resampling.BICUBIC)
     pixels = torch.from_numpy(np.array(image, dtype=np.float32))
     pixels.div_(255).sub_(0.5).div_(0.5)
     pixels = pixels.reshape(rows, patch, cols, patch, 3).permute(4, 1, 0, 2, 3)

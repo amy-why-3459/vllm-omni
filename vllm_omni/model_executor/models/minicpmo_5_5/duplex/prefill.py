@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
-"""Replay short, uniform Qwen3.5 duplex prefills after Canvas and encoder preparation."""
+"""Replay short, fixed-layout Qwen3.5 duplex prefills after Canvas and encoder preparation."""
 
 from dataclasses import fields, replace
 
@@ -12,14 +12,19 @@ from vllm.v1.attention.backends.gdn_attn import GDNAttentionMetadata
 from ..graphs import UnitGraphs
 
 
-def _uniform_prefill(groups, tokens):
+def _eligible_prefill(groups, tokens, lengths=()):
     flash = next((g for g in groups if isinstance(g, FlashAttentionMetadata)), None)
-    if flash is None or not 1 < flash.max_query_len <= 192:
+    if flash is None or not 1 < flash.max_query_len <= 256:
         return False
-    # sum(lengths) == count * max(lengths) proves uniformity without a device read.
     batch = flash.seq_lens.numel()
-    if batch * flash.max_query_len != tokens or batch > 8:
+    if not 1 <= batch <= 8:
         return False
+    if batch * flash.max_query_len != tokens:
+        # The host scheduler already computed each row length. Keep the
+        # ordering in the graph key: GDN launch counts and convolution
+        # offsets can differ for two batches with identical total tokens.
+        if len(lengths) != batch or min(lengths) <= 1 or sum(lengths) != tokens or max(lengths) != flash.max_query_len:
+            return False
     has_gdn = False
     for group in groups:
         if getattr(group, "num_actual_tokens", None) != tokens:
@@ -29,8 +34,10 @@ def _uniform_prefill(groups, tokens):
             if (
                 group.num_prefills != batch
                 or group.num_prefill_tokens != tokens
+                or group.num_decodes
                 or group.num_spec_decodes
                 or group.checkpoint is not None
+                or getattr(group, "flashinfer_checkpoint_plan", None) is not None
                 or group.aiter_prefill_metadata is not None
                 or group.write_pos_d is not None
             ):
@@ -53,9 +60,9 @@ class PrefillGraphs:
 
     def __init__(self, max_model_len):
         self.max_model_len = max_model_len
-        self.graphs = UnitGraphs("hybrid prefill", 18)
+        self.graphs = UnitGraphs("hybrid prefill", 24)
 
-    def run(self, model, embeds, positions):
+    def run(self, model, embeds, positions, seq_token_counts=None):
         if embeds is None or not embeds.is_cuda or len(embeds) <= 1 or torch.cuda.is_current_stream_capturing():
             return None
         ctx = get_forward_context()
@@ -69,7 +76,8 @@ class PrefillGraphs:
         ):
             return None
         groups = list({id(g): g for g in meta.values()}.values())
-        if not _uniform_prefill(groups, len(embeds)):
+        lengths = tuple(seq_token_counts) if seq_token_counts is not None else ()
+        if not _eligible_prefill(groups, len(embeds), lengths):
             return None
 
         # Different GDN cache groups can have different state indices. Keep
@@ -94,7 +102,7 @@ class PrefillGraphs:
             return None
         layer_groups = {id(group): i for i, group in enumerate(groups)}
         layout = {name: layer_groups[id(group)] for name, group in meta.items()}
-        key = (tuple(layout.items()), tuple(slot_ids.items()), tuple(tuple(b.items()) for b in binding))
+        key = (lengths, tuple(layout.items()), tuple(slot_ids.items()), tuple(tuple(b.items()) for b in binding))
 
         def forward(x, pos, *args):
             static = []
