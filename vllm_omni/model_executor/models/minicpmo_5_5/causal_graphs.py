@@ -49,7 +49,7 @@ class _Flow:
         return mel, dict(zip(names, history, strict=True))
 
 
-def enable_causal_graphs(decoder) -> None:
+def enable_causal_graphs(decoder, *, hift_fp16: bool = False) -> None:
     """Keep setup, history trimming, pitch/phase, silence gating and final flush in the native implementation."""
     # StepAudio2 traces its eager encoder again on new chunk/cache shapes.
     # CUDA graph replay already caches the work for each exact shape.
@@ -59,14 +59,20 @@ def enable_causal_graphs(decoder) -> None:
     if (model.istft_params["n_fft"], hop) != (16, 4):
         raise ValueError("Expected MiniCPM-o 5.5 causal HiFT's 16-point transform and 4-sample hop")
     model.stft_window = model.stft_window.to(decoder.device)
-    model._istft = lambda magnitude, phase: _istft(magnitude, phase, model.stft_window, hop)
+    model._istft = lambda magnitude, phase: _istft(magnitude.float(), phase.float(), model.stft_window, hop)
     decode = model.decode
     graphs = UnitGraphs("causal HiFT", 64)
 
     def decode_chunk(x, s, finalize=True):
         # Step-Audio allocates causal convolution padding on the default device.
+        def synthesize(mel, source):
+            # Keep the pitch predictor and oscillator at their original
+            # precision. Only the waveform decoder uses mixed precision.
+            with torch.autocast(mel.device.type, dtype=torch.float16, enabled=hift_fp16, cache_enabled=False):
+                return (decode(mel, source, finalize=finalize),)
+
         with torch.device(x.device):
-            return graphs.run(finalize, lambda mel, source: (decode(mel, source, finalize=finalize),), x, s)[0]
+            return graphs.run(finalize, synthesize, x, s)[0]
 
     model.decode = decode_chunk
     decoder.bounded_vocoder.model = model

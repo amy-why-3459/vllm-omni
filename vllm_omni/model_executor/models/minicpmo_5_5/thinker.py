@@ -182,7 +182,7 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         if self.has_preprocess and model_intermediate_buffer is not None:
             apply_canvas_positions(positions, model_intermediate_buffer, seq_token_counts)
         if self._prefill_graphs is not None and intermediate_tensors is None:
-            hidden = self._prefill_graphs.run(self.thinker, inputs_embeds, positions)
+            hidden = self._prefill_graphs.run(self.thinker, inputs_embeds, positions, seq_token_counts)
             if hidden is not None:
                 return hidden
         return self.thinker(

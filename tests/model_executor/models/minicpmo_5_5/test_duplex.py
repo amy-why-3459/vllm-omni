@@ -496,3 +496,93 @@ def test_high_concurrency_turn_profile():
     assert all(size % width == 0 for size in sizes)
     assert max(sizes) == width * thinker.yaml_engine_args["max_num_seqs"]
     assert talker.session_mode == vocoder.session_mode == "turn"
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG"])
+async def test_scaled_camera_grid_matches_scheduled_slots(fmt):
+    from io import BytesIO
+
+    import pybase64
+    from PIL import Image
+
+    from vllm_omni.model_executor.models.minicpmo_5_5.duplex.stage0 import MiniCPMO55Stage0DuplexRuntime
+
+    buf = BytesIO()
+    Image.new("RGB", (1919, 1079), "red").save(buf, format=fmt)
+    frames = [pybase64.b64encode(buf.getvalue()).decode("ascii")]
+    plugin = MiniCPMO55DuplexPlugin(lambda *args: None)
+    config = DuplexSessionConfig(modalities=("text",))
+    runtime = await plugin.prepare_runtime_config(config)
+    prompt = plugin.plan_append(
+        request_id="A",
+        fence=DuplexFence("A", turn_id=1),
+        session_config={},
+        runtime_config=runtime,
+        seq=1,
+        turn_seq=1,
+        payload={"audio": bytes(64000), "format": "pcm_f32le", "video_frames": frames},
+        final=False,
+        sampling_params=None,
+    ).prompt
+    payload = prompt["model_intermediate_buffer"]["duplex"]["payload"]
+    worker = object.__new__(MiniCPMO55Stage0DuplexRuntime)
+    worker._scaled_jpeg = True
+    prepared = worker._prepare_vision_payload(tuple(frames))
+    grid = frame_grid(1919, 1079)
+    assert payload["frame_grids"] == [grid]
+    assert prepared[0]["tgt_sizes"][0].tolist() == [list(grid)]
+    assert prepared[0]["pixel_values"][0][0].shape == (3, 14, 14 * grid[0] * grid[1])
+    assert vision_slots(grid) == 68
+    red, green, blue = prepared[0]["pixel_values"][0][0]
+    assert red.min() > 0.95 and green.max() < -0.95 and blue.max() < -0.95
+
+
+def test_reference_cache_is_content_keyed_and_does_not_alias():
+    import numpy as np
+
+    from vllm_omni.model_executor.models.minicpmo_5_5.duplex.stage0 import MiniCPMO55Stage0DuplexRuntime
+
+    calls = []
+
+    def encode(batch):
+        calls.append(batch)
+        return torch.ones((2, 3))
+
+    worker = object.__new__(MiniCPMO55Stage0DuplexRuntime)
+    worker._cache_ref_audio = True
+    worker.processor = SimpleNamespace(process_audio=lambda batch: batch)
+    worker.stage_model = worker.thinker = SimpleNamespace(get_audio_embedding=encode)
+    ref = np.zeros(16000, dtype=np.float32)
+    worker._stage_ref_audio_embeddings(ref).zero_()
+    assert worker._stage_ref_audio_embeddings(ref.copy()).sum() == 6
+    assert len(calls) == 1
+    ref[0] = 1.0
+    worker._stage_ref_audio_embeddings(ref)
+    assert len(calls) == 2
+
+
+def test_video_profile_keeps_early_preprocessing_and_graphs():
+    deploy = load_deploy_config(get_deploy_config_path("minicpmo_5_5_audio_low_latency.yaml"))
+    stages = merge_pipeline_deploy(OMNI_PIPELINES["minicpmo_5_5_audio"], deploy)
+    thinker = stages[0].yaml_engine_args
+    assert stages[2].yaml_engine_args["additional_config"]["tts_hift_fp16"] is True
+    assert stages[2].yaml_engine_args["additional_config"]["tts_flow_steps"] == 3
+    assert thinker["hf_overrides"]["duplex_scaled_jpeg"] is True
+    assert thinker["additional_config"]["minicpmo_duplex_max_prefill_admissions"] == 1
+    assert thinker["hf_overrides"]["duplex_cache_ref_audio"] is True
+    assert thinker["hf_overrides"]["duplex_cache_silent_prefix"] is True
+    assert thinker["additional_config"]["minicpmo_duplex_early_cpu_preprocessing"] is True
+    assert thinker["additional_config"]["minicpmo_duplex_prefill_graphs"] is True
+
+
+def test_boundary_embeddings_only_cache_reserved_markers(monkeypatch):
+    from vllm_omni.model_executor.models.minicpmo_4_5.duplex.stage0 import MiniCPMO45Stage0DuplexRuntime
+    from vllm_omni.model_executor.models.minicpmo_5_5.duplex.stage0 import MiniCPMO55Stage0DuplexRuntime
+
+    monkeypatch.setattr(MiniCPMO45Stage0DuplexRuntime, "_embed_token", lambda self, token: torch.tensor([token]))
+    runtime = object.__new__(MiniCPMO55Stage0DuplexRuntime)
+    runtime._marker_ids = frozenset({3})
+    runtime._marker_embeddings = {}
+    assert runtime._embed_token(3) is runtime._embed_token(3)
+    assert runtime._embed_token(4) is not runtime._embed_token(4)
+    assert list(runtime._marker_embeddings) == [3]

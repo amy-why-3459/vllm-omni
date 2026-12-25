@@ -44,11 +44,11 @@ def test_vision_graph_skips_different_grids_with_equal_patch_count():
     assert encode_uniform_frames(model, frames, grids, UnitGraphs("test", 1)) is None
 
 
-def test_prefill_eligibility_rejects_nonuniform_or_stateful_special_cases():
+def test_prefill_eligibility_requires_known_layout_and_stateless_metadata():
     from vllm_omni.model_executor.models.minicpmo_5_5.duplex.prefill import (
         FlashAttentionMetadata,
         GDNAttentionMetadata,
-        _uniform_prefill,
+        _eligible_prefill,
     )
 
     flash = FlashAttentionMetadata(
@@ -69,9 +69,15 @@ def test_prefill_eligibility_rejects_nonuniform_or_stateful_special_cases():
         num_spec_decode_tokens=0,
         num_actual_tokens=48,
     )
-    assert _uniform_prefill([flash, gdn], 48)
-    assert not _uniform_prefill([replace(flash, max_query_len=25), gdn], 48)
-    assert not _uniform_prefill([flash, replace(gdn, num_prefills=1, num_decodes=1)], 48)
-    assert not _uniform_prefill([flash, replace(gdn, checkpoint=object())], 48)
-    assert not _uniform_prefill([flash, gdn], 49)
-    assert not _uniform_prefill([flash], 48)
+    assert _eligible_prefill([flash, gdn], 48)
+    assert not _eligible_prefill([replace(flash, max_query_len=25), gdn], 48)
+    assert not _eligible_prefill([flash, replace(gdn, num_prefills=1, num_decodes=1)], 48)
+    assert not _eligible_prefill([flash, replace(gdn, checkpoint=object())], 48)
+    assert not _eligible_prefill([flash, gdn], 49)
+    assert not _eligible_prefill([flash], 48)
+    mixed = replace(flash, max_query_len=32, query_start_loc=torch.tensor([0, 16, 48]))
+    assert _eligible_prefill([mixed, gdn], 48, (16, 32))
+    assert not _eligible_prefill([mixed, gdn], 48, ())
+    assert not _eligible_prefill([mixed, gdn], 48, (17, 31))
+    assert not _eligible_prefill([mixed, gdn], 48, (17, 32))
+    assert not _eligible_prefill([replace(mixed, max_query_len=47), gdn], 48, (1, 47))

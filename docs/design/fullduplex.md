@@ -2857,12 +2857,13 @@ unconsumed slices. The base profiles remain eager. The two-device
 in vLLM and alternates prefill and decode in the local Thinker scheduler.
 The optional `minicpmo_duplex_vision_graphs` path replays the native vision
 tower for unpadded frames of one grid size. The separate
-`minicpmo_duplex_prefill_graphs` path records short uniform prefills on
-a single worker after Canvas preparation. Replay refreshes the per-layer
-slot mappings, FlashAttention block tables and recurrent GDN state indices.
-Mixed-length inputs and checkpointed prefills use ordinary execution.
-The profile places
-the entire Thinker on device 0 and shares device 1 between the Talker and
+`minicpmo_duplex_prefill_graphs` path records short prefills on a single
+worker after Canvas preparation. A mixed batch requires the ordered row
+lengths from the scheduler. Distinct layouts get distinct graphs even if
+their total token counts match. Replay refreshes the per-layer slot
+mappings, FlashAttention block tables and recurrent GDN state indices.
+Checkpointed prefills and unknown layouts use ordinary execution.
+The profile places the entire Thinker on device 0 and shares device 1 between the Talker and
 Code2Wav. Use devices with enough memory for the unsharded Thinker.
 Sliding-window eviction would require replaying the Canvas and recurrent
 state. The Talker uses 1D rotary positions.
@@ -2878,6 +2879,29 @@ filterbank reuses unchanged STFT frames after a bitwise self-check against
 the checkpoint processor. If that check fails, it recomputes the window.
 For a new accelerator, check the selected MoE kernel and compare response
 accuracy and busy RTF with the BF16 profile on the same sessions.
+
+For live camera input, the opt-in `minicpmo_5_5_audio_low_latency.yaml`
+profile keeps the 448² target area and all input frames. It uses scaled
+JPEG decoding followed by the checkpoint's bicubic resize. A reduced
+JPEG transform can still change pixel values. The worker can start
+encoding audio while a background thread decodes a camera frame. HiFT uses mixed
+precision for waveform decoding, while the pitch predictor retains its
+native precision. The causal Flow solver runs three steps.
+The Thinker admits one new prefill per scheduling step to limit the cost
+of uncommon batch layouts. This leaves eight sessions active and allows
+their decode steps to run together. Each worker caches one reference
+embedding keyed by the decoded reference waveform. Set
+`duplex_cache_ref_audio` to `false` in the Thinker's `hf_overrides` to
+disable the reference cache.
+
+The profile also enables `duplex_cache_silent_prefix` for a single
+streaming audio input per encoder call. For up to 30 initial units with
+exactly matching silent log-mel frames, the worker can copy the stored
+embedding and new KV rows into the session's own buffers. Every unit
+still advances the streaming processor and the Thinker. After any
+non-silent input, cache discontinuity or different layout, the session
+uses the normal encoder. Conversation and synthesis state stay local
+to each session.
 
 In tool sessions a spoken slot with no condition ends at the Thinker.
 The `<|tts_pad|>` token is a Talker condition. It travels with its own

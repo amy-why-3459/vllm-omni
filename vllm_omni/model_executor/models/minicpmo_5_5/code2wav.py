@@ -45,6 +45,7 @@ class CausalVocoder:
         flow_fp16: bool = False,
         cache_setup: bool = False,
         cuda_graphs: bool = False,
+        hift_fp16: bool = False,
         warmup_variable_chunks: bool = False,
     ):
         if not 1 <= flow_steps <= 16:
@@ -66,7 +67,7 @@ class CausalVocoder:
             from .causal_graphs import enable_causal_graphs
 
             with set_default_torch_dtype(torch.float32):
-                enable_causal_graphs(self.decoder)
+                enable_causal_graphs(self.decoder, hift_fp16=hift_fp16)
                 reference = model_path.parent / "ref_audio_en.wav"
                 if reference.is_file():
                     self._warmup(str(reference), variable_chunks=warmup_variable_chunks)
@@ -243,6 +244,7 @@ class MiniCPMO55Code2Wav(MiniCPMO45Code2Wav):
                 flow_fp16=options.get("tts_flow_fp16", False),
                 cache_setup=options.get("tts_cache_setup", False),
                 cuda_graphs=options.get("tts_causal_cuda_graphs", False),
+                hift_fp16=options.get("tts_hift_fp16", False),
                 warmup_variable_chunks=options.get("tts_warmup_variable_chunks", False),
             )
 

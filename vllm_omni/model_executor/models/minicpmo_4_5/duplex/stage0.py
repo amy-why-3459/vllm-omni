@@ -317,6 +317,7 @@ class MiniCPMO45Stage0DuplexRuntime:
     """Build scheduler-owned MiniCPM-o 4.5 Stage0 duplex inputs."""
 
     _reuse_running_vision = False
+    _overlap_camera_decode = False
     unit_token_id: int = -1
     unit_end_token_id: int = -1
     listen_token_id: int = -1
@@ -737,7 +738,7 @@ class MiniCPMO45Stage0DuplexRuntime:
         graphs = getattr(getattr(self, "thinker", None), "_duplex_audio_cuda_graph_encoder", None)
         if (
             getattr(graphs, "isolated_pool", False) is True
-            and kwargs.get("video_frames")
+            and (kwargs.get("video_frames") or kwargs.get("prepared_frames"))
             and kwargs.get("encoded_frames") is None
             and audio_waveform is not None
             and len(audio_waveform)
@@ -833,6 +834,7 @@ class MiniCPMO45Stage0DuplexRuntime:
         video_frames: list[Image.Image] | None = None,
         encoded_frames: list[list[torch.Tensor]] | None = None,
         prepared_frames: list[Any] | None = None,
+        pending_frames: tuple[int, Future[list[Any] | None]] | None = None,
         first_audio: tuple[int, torch.Tensor] | None = None,
         input_text_token_ids: list[int] | None = None,
         text_before_unit: bool = False,
@@ -910,7 +912,11 @@ class MiniCPMO45Stage0DuplexRuntime:
                     result = self._stage_prefill_result(False, start_time, str(exc))
                     result["request_error"] = str(exc)
                     return result
-        num_frames = len(encoded_frames if encoded_frames is not None else (prepared_frames or video_frames or ()))
+        num_frames = (
+            pending_frames[0]
+            if pending_frames is not None
+            else len(encoded_frames if encoded_frames is not None else (prepared_frames or video_frames or ()))
+        )
         # Client TEXT units are separate from server-owned result tokens
         # appended after the unit's media embeddings below.
         if interruption:
@@ -953,6 +959,22 @@ class MiniCPMO45Stage0DuplexRuntime:
         frame_blocks: list[list[torch.Tensor]] = []
         if num_frames:
             self._require_vision_token_ids()
+            if pending_frames is not None:
+                # Overlap the CPU JPEG work with the first audio encoding.
+                # Both paths consume the same PCM below, exactly once.
+                if not vision_only and first_audio is None and not pending_frames[1].done():
+                    features = self._streaming_audio_feature(
+                        state.audio_buffer[:chunk_size], state.audio_encoder_chunk_idx, processor
+                    )
+                    encoded_audio = yield _MiniCPMO45AudioEncodeRequest(features, state)
+                    if state.encoder_error or encoded_audio is None:
+                        state.encoder_error = state.encoder_error or "streaming audio embedding failed"
+                        return encoder_failure()
+                    first_audio = (chunk_size, encoded_audio)
+                prepared_frames = pending_frames[1].result()
+                if not prepared_frames or len(prepared_frames) != num_frames:
+                    state.encoder_error = "invalid omni duplex video frame payload"
+                    return encoder_failure()
             if encoded_frames is None:
                 try:
                     encoded_frames = (
@@ -2275,7 +2297,7 @@ class MiniCPMO45Stage0DuplexRuntime:
         return np.frombuffer(base64.b64decode(audio), dtype=np.float32)
 
     @staticmethod
-    def _decode_video_frames_payload(payload: dict[str, object]) -> list[Image.Image]:
+    def _decode_video_frames_payload(payload: dict[str, object], *, lazy_jpeg: bool = False) -> list[Image.Image]:
         """Decode omni-duplex camera frames (base64 JPEG/PNG) to PIL images."""
         frames = payload.get("video_frames")
         if not isinstance(frames, list) or not frames:
@@ -2289,6 +2311,9 @@ class MiniCPMO45Stage0DuplexRuntime:
             try:
                 raw = base64.b64decode(frame_b64, validate=True)
                 image = open_image(BytesIO(raw))
+                if lazy_jpeg and image.format == "JPEG":
+                    decoded.append(image)
+                    continue
                 image.load()
             except Exception as exc:  # noqa: BLE001 - normalized below
                 raise ValueError("invalid omni duplex video frame payload") from exc
@@ -2446,6 +2471,8 @@ class MiniCPMO45Stage0DuplexRuntime:
         if isinstance(frames, list) and frames:
             ready = self._take_early_vision_frames(self._vision_prefetch_key(duplex), tuple(frames))
             if ready is not None:
+                if self._overlap_camera_decode and not ready.done():
+                    return {"pending_frames": (len(frames), ready)}
                 processed = ready.result()
                 if processed is not None:
                     return {"prepared_frames": processed}
