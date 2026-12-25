@@ -194,3 +194,60 @@ def test_causal_prompt_preserves_duration(length):
     wave, rate = model._prepare_reference(original, 16000)
     assert rate == 16000
     torch.testing.assert_close(wave, original)
+
+
+def test_shared_prompt_setup_is_private_and_evicted():
+    backend = CausalVocoder.__new__(CausalVocoder)
+    backend.decoder = _Decoder()
+    backend._cache_setup = True
+    backend.silence_prefix = False
+    item = SimpleNamespace(previous=None, tokens=torch.tensor([9, 10]), last_chunk=True, prompt_wav="shared")
+    first, state = backend.decode(item)
+    state.flow_cache["offset"].fill_(90)
+    saved = backend._setup
+    second, other = backend.decode(item)
+    assert backend._setup is saved
+    torch.testing.assert_close(first, second)
+    assert other.flow_cache["offset"].item() == 2
+    backend.evict_prompt("id", "shared")
+    assert backend._setup is None
+
+
+def test_batched_turn_stage_uses_original_hift(monkeypatch):
+    from vllm_omni.model_executor.models.minicpmo_4_5.minicpmo_4_5_code2wav import MiniCPMO45Code2Wav
+    from vllm_omni.model_executor.models.minicpmo_5_5.code2wav import MiniCPMO55Code2Wav
+    from vllm_omni.model_executor.models.minicpmo_5_5.pipeline import (
+        MINICPMO_5_5_AUDIO_PIPELINE,
+        MINICPMO_5_5_TURN_PIPELINE,
+    )
+
+    model = MiniCPMO55Code2Wav.__new__(MiniCPMO55Code2Wav)
+    model.backend = None
+    model.vllm_config = SimpleNamespace(model_config=SimpleNamespace(session_mode="turn"))
+    calls = []
+    monkeypatch.setattr(MiniCPMO45Code2Wav, "_build_backend", lambda m: calls.append(m._token2wav_asset_dir))
+    monkeypatch.setattr(MiniCPMO45Code2Wav, "_synthesize", lambda m, items, outputs: {"turn": None})
+    model._build_backend()
+    assert calls == ["token2wav_causal_vocoder"]
+    assert model._original_hift and model._synthesize([], []) == {"turn": None}
+    assert MINICPMO_5_5_TURN_PIPELINE.stages[1].async_chunk_process_next_stage_input_func.endswith(
+        ".tts2code2wav_async_chunk"
+    )
+    assert MINICPMO_5_5_AUDIO_PIPELINE.stages[1].async_chunk_process_next_stage_input_func.endswith(".tts2code2wav")
+    assert MINICPMO_5_5_AUDIO_PIPELINE.stages[0].sampling_constraints["ignore_eos"]
+    assert "ignore_eos" not in MINICPMO_5_5_TURN_PIPELINE.stages[0].sampling_constraints
+
+
+def test_batched_turn_prompt_respects_explicit_override(tmp_path):
+    from vllm_omni.model_executor.models.minicpmo_5_5.code2wav import MiniCPMO55Code2Wav
+
+    model = MiniCPMO55Code2Wav.__new__(MiniCPMO55Code2Wav)
+    model.model_path = str(tmp_path)
+    model._batched_turn = True
+    model._prompt_wav_override = None
+    assert model._default_prompt_wav == str(tmp_path / "assets" / "ref_audio_en.wav")
+    model._prompt_wav_override = "custom.wav"
+    assert model._default_prompt_wav == "custom.wav"
+    model._batched_turn = False
+    model._prompt_wav_override = None
+    assert model._default_prompt_wav == str(tmp_path / "assets" / "HT_ref_audio.wav")

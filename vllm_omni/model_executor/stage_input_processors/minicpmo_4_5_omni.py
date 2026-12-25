@@ -1275,10 +1275,14 @@ def llm2tts(
             tts_end_ids.discard(special_token_ids.get("tts_pad_token_id"))
 
         # Plain-chat (use_tts_template) fallback: non-duplex requests do not
-        # surface special_token_ids, so use MiniCPM-o 4.5's fixed boundaries.
+        # surface special_token_ids. The template ends on the model's TTS BOS.
         if tts_bos_id is None and not is_native_duplex_handoff:
-            tts_bos_id = 151703
-            tts_end_ids = set(tts_end_ids) | {151704, 151645}
+            if prompt_token_ids and prompt_token_ids[-1] == 248100:
+                tts_bos_id = 248100
+                tts_end_ids = set(tts_end_ids) | {248101, 248046}
+            else:
+                tts_bos_id = 151703
+                tts_end_ids = set(tts_end_ids) | {151704, 151645}
 
         tts_bos_idx = None
         # For native duplex the resumable prompt folds every earlier unit, so

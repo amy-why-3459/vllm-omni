@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
-"""Streaming S3 codes to 24 kHz speech using the MiniCPM-o 5.5 causal HiFT weights."""
+"""Synthesize 24 kHz speech with the causal or original HiFT bundled with MiniCPM-o 5.5."""
 
 from copy import copy
 from dataclasses import dataclass
@@ -33,7 +33,21 @@ class _TurnState(BatchedToken2WavState):
 class CausalVocoder:
     """Share weights and prompt features, keeping mutable stream caches per request."""
 
-    def __init__(self, model_path: Path, *, silence_prefix: bool = True):
+    _setup = None
+    _cache_setup = False
+
+    def __init__(
+        self,
+        model_path: Path,
+        *,
+        silence_prefix: bool = True,
+        flow_steps: int = 10,
+        flow_fp16: bool = False,
+        cache_setup: bool = False,
+    ):
+        if not 1 <= flow_steps <= 16:
+            raise ValueError("The causal Flow solver supports 1 to 16 steps.")
+        self._cache_setup = cache_setup
         try:
             from stepaudio2 import Token2wav
         except ImportError as exc:
@@ -41,7 +55,7 @@ class CausalVocoder:
 
         self.silence_prefix = silence_prefix
         with set_default_torch_dtype(torch.float32):
-            self.decoder = Token2wav(str(model_path), float16=False, n_timesteps=10)
+            self.decoder = Token2wav(str(model_path), float16=flow_fp16, n_timesteps=flow_steps)
         if not hasattr(self.decoder, "prefix_wave_notch"):
             raise ValueError("MiniCPM-o 5.5 speech synthesis requires minicpmo-utils[tts]>=2.0.2")
         self.decoder.prefix_wave_notch = (6, 1.5) if silence_prefix else None
@@ -58,13 +72,36 @@ class CausalVocoder:
 
     def evict_prompt(self, cache_id: str, path: str) -> None:
         self.decoder.cache.pop(path, None)
+        if self._setup is not None and self._setup[0] == path:
+            self._setup = None
+
+    @staticmethod
+    def _clone_cache(cache):
+        return {
+            name: value.clone(memory_format=torch.contiguous_format) if isinstance(value, torch.Tensor) else copy(value)
+            for name, value in cache.items()
+        }
+
+    def _start_turn(self, decoder, prompt: str) -> None:
+        # Setup depends only on the reference and the fixed Flow noise table.
+        # Cache one immutable snapshot, independent of the shared solver workspace.
+        # Give each new stream private tensors including HiFT's mutable counters.
+        if self._cache_setup and self._setup is not None and self._setup[0] == prompt:
+            _, flow, hift = self._setup
+            decoder.stream_cache = self._clone_cache(flow)
+            decoder.hift_cache_dict = self._clone_cache(hift)
+            decoder._stream_prompt = prompt
+            return
+        decoder.set_stream_cache(prompt)
+        if self._cache_setup:
+            self._setup = (prompt, self._clone_cache(decoder.stream_cache), self._clone_cache(decoder.hift_cache_dict))
 
     def decode(self, item: _WorkItem) -> tuple[torch.Tensor, _TurnState]:
         """Consume fresh codes, retaining the causal lookahead across units."""
         decoder = copy(self.decoder)
         decoder.bounded_vocoder = copy(self.decoder.bounded_vocoder)
         if item.previous is None:
-            decoder.set_stream_cache(item.prompt_wav)
+            self._start_turn(decoder, item.prompt_wav)
             pending = [SILENCE_CODE] * 3 if self.silence_prefix else []
             decoder.prefix_mel_floor_frames = 2 if self.silence_prefix else 0
             flushed = False
@@ -130,7 +167,21 @@ class CausalVocoder:
 class MiniCPMO55Code2Wav(MiniCPMO45Code2Wav):
     """Reuse transport, reference audio normalization and epoch handling from 4.5."""
 
+    _token2wav_asset_dir = "token2wav_causal_vocoder"
+    _original_hift = True
+    _batched_turn = False
+
+    @property
+    def _default_prompt_wav(self) -> str:
+        # Use the 5.5 reference for Turn graph warmup even when every request
+        # supplies its own voice. Honor explicit connector overrides.
+        if self._batched_turn and self._prompt_wav_override is None:
+            return str(Path(self.model_path) / "assets" / "ref_audio_en.wav")
+        return super()._default_prompt_wav
+
     def _prepare_reference(self, audio, sample_rate: int) -> tuple[torch.Tensor, int]:
+        if self._batched_turn:
+            return super()._prepare_reference(audio, sample_rate)
         wave = torch.as_tensor(audio, dtype=torch.float32, device="cpu")
         if wave.ndim == 2:
             wave = wave.mean(dim=0)
@@ -140,15 +191,28 @@ class MiniCPMO55Code2Wav(MiniCPMO45Code2Wav):
 
     def _build_backend(self) -> None:
         if self.backend is None:
+            # The 5.5 checkpoint bundles both the original HiFT used by simplex
+            # and a causal variant. Only the original uses the batched overlap
+            # protocol. Duplex keeps its causal state and unit-level lookahead.
+            self._batched_turn = self.vllm_config.model_config.session_mode == "turn"
+            if self._batched_turn:
+                super()._build_backend()
+                return
             self.model_path = _resolve_model_dir(self.model_path, self._model_revision)
             self._default_prompt_missing = not Path(self._default_prompt_wav).is_file()
             self._ref_prefetch_enabled = False
+            options = self.vllm_config.additional_config
             self.backend = CausalVocoder(
                 Path(self.model_path) / "assets" / "token2wav_causal_vocoder",
-                silence_prefix=self.vllm_config.additional_config.get("tts_silence_prefix", True),
+                silence_prefix=options.get("tts_silence_prefix", True),
+                flow_steps=options.get("tts_flow_steps", 10),
+                flow_fp16=options.get("tts_flow_fp16", False),
+                cache_setup=options.get("tts_cache_setup", False),
             )
 
     def _synthesize(self, items: list[_WorkItem], outputs: list[torch.Tensor]) -> dict[str, _RequestState | None]:
+        if self._batched_turn:
+            return super()._synthesize(items, outputs)
         pending = {}
         for item in items:
             if not item.has_payload:

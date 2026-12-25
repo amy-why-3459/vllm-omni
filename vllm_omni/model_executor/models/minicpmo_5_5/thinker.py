@@ -34,6 +34,8 @@ class DuplexThinker(MiniCPMO5_5):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         self.vpm.embeddings = DuplexVisionEmbeddings(self.config.vision_config)
+        self._duplex_max_sessions = int(getattr(vllm_config.model_config, "duplex_max_sessions", 1) or 1)
+        self._enforce_eager = bool(vllm_config.model_config.enforce_eager)
 
     def init_audio_module(self, *, vllm_config: VllmConfig, prefix: str = ""):
         audio = self.config.audio_config
@@ -45,6 +47,10 @@ class DuplexThinker(MiniCPMO5_5):
 
     get_audio_hidden_states = StreamingAudio.get_audio_hidden_states
     get_audio_embedding_streaming = StreamingAudio.get_audio_embedding_streaming
+    supports_streaming_audio_batch = StreamingAudio.supports_streaming_audio_batch
+    get_audio_embedding_streaming_batch = StreamingAudio.get_audio_embedding_streaming_batch
+    build_streaming_audio_graph_encoder = StreamingAudio.build_streaming_audio_graph_encoder
+    _duplex_audio_kv_page_positions = StreamingAudio._duplex_audio_kv_page_positions
     subsequent_chunk_mask = StreamingAudio.subsequent_chunk_mask
     _get_feat_extract_output_lengths = StreamingAudio._get_feat_extract_output_lengths
     _project_pooled_audio = StreamingAudio._project_pooled_audio
@@ -54,6 +60,12 @@ class DuplexThinker(MiniCPMO5_5):
         return StreamingAudio.get_audio_hidden_states(self, data)
 
     def get_vision_hidden_states(self, data, downsample_mode=None):
+        pixels = data["pixel_values"]
+        # Only padded batches rebuild a variable-length attention mask after
+        # ViT merging. The merged grid and that mask must share a device.
+        # Keep uniform grids on the host for the merger's Python shape reads.
+        if len(pixels) > 1 and any(p.shape[-1] != pixels[0].shape[-1] for p in pixels[1:]):
+            data = {**data, "tgt_sizes": data["tgt_sizes"].to(pixels[0].device, non_blocking=True)}
         return super().get_vision_hidden_states(data, downsample_mode or "16x")
 
 
@@ -68,6 +80,7 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
     supports_mrv2_prefix_cache_outputs = False
     supports_encoder_tp_data = True
     _colocated_npu_duplex = False
+    _listen_at_unit_start_only = True
     talker = None
     prefer_model_sampler = True
     have_multimodal_outputs = True
@@ -82,10 +95,8 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         self.vllm_config = vllm_config
         mc = vllm_config.model_config
         graph_mode = vllm_config.compilation_config.cudagraph_mode
-        if graph_mode is not None and graph_mode.has_full_cudagraphs():
-            raise ValueError(
-                "MiniCPM-o 5.5 duplex updates Canvas positions in forward(). Set enforce_eager=True on stage 0."
-            )
+        if graph_mode is not None and graph_mode.has_full_cudagraphs() and graph_mode.name != "FULL_DECODE_ONLY":
+            raise ValueError("MiniCPM-o 5.5 supports FULL_DECODE_ONLY or eager execution on stage 0.")
         self.config = mc.hf_config
         self.multimodal_config = mc.multimodal_config
         self.quant_config = vllm_config.quant_config
@@ -94,10 +105,17 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         self.omni_pooler_payload_include_hidden = self._emits_downstream_latent
         self.thinker = DuplexThinker(vllm_config=vllm_config, prefix=prefix)
         self.make_empty_intermediate_tensors = self.thinker.make_empty_intermediate_tensors
+        if mc.session_mode == "turn":
+            self.has_preprocess = False
+            self.prefer_model_sampler = False
+            self.preprocess_keeps_mm_inputs = False
+            return
         with torch.device("cpu"):
             helper = MiniCPMO55Stage0DuplexRuntime(
                 self, model_path=mc.model, device=str(next(self.thinker.parameters()).device)
             )
+        self.preprocess_batch_mrv2 = self._preprocess_batch_mrv2
+        self.prepare_positions_mrv2 = apply_canvas_positions
         self._minicpmo45_duplex_data_plane_helper = helper
         self._minicpmo45_tokenizer_cache = helper.tokenizer
         self.unit_sampler = UnitSampler.from_tokenizer(helper.tokenizer)
@@ -130,7 +148,7 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         seq_token_counts=None,
         **kwargs,
     ):
-        if model_intermediate_buffer is not None:
+        if self.has_preprocess and model_intermediate_buffer is not None:
             apply_canvas_positions(positions, model_intermediate_buffer, seq_token_counts)
         return self.thinker(
             input_ids=None if inputs_embeds is not None else input_ids,
@@ -180,6 +198,8 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         return ids, embeds, updates
 
     def _sample_minicpmo45_native_duplex_stage0(self, logits, sampling_metadata, *, duplex_rows=None):
+        if self.vllm_config.model_config.session_mode == "turn":
+            return None
         if (
             not duplex_rows
             or len(duplex_rows) != len(logits)

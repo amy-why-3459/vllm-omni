@@ -103,6 +103,9 @@ def _make_book(seen: list[list[str]], *, include_waiting: bool = True):
     "enabled,model_overrides,expected_enabled,expect_warning",
     [
         pytest.param(True, {}, True, False, id="duplex-thinker"),
+        pytest.param(
+            True, {"model_arch": "MiniCPMO55OmniForConditionalGeneration"}, True, False, id="duplex-thinker-55"
+        ),
         pytest.param(None, {}, False, False, id="omitted"),
         pytest.param(False, {}, False, False, id="disabled"),
         pytest.param(True, {"session_mode": "turn"}, False, True, id="turn"),
