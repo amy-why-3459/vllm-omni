@@ -547,8 +547,10 @@ confirmed fix for recognition errors or post-commit drain timeouts.
 
 Use a vLLM build that provides `vllm.model_executor.models.minicpmo5_5.MiniCPMO5_5`.
 Set `MODEL_PATH` to a checkpoint with
-`text_model_type="qwen3_5_moe_text"`. The Thinker-only profile uses two GPUs
-and returns text over the duplex endpoint.
+`text_model_type="qwen3_5_moe_text"`. The default deployment uses two
+large-memory CUDA GPUs with native block FP8 support. In duplex mode the
+Thinker runs on GPU 0 and the Talker and causal vocoder share GPU 1.
+It accepts up to eight simultaneous sessions.
 
 ```bash
 vllm-omni serve "$MODEL_PATH" --omni --trust-remote-code --port 8099 \
@@ -556,13 +558,12 @@ vllm-omni serve "$MODEL_PATH" --omni --trust-remote-code --port 8099 \
 ```
 
 In the [client example](#open-a-session), pass the served model name to
-`DuplexClient` and use `create_duplex_session_config(modalities=("text",))`.
-This deployment supports realtime duplex only. Send 16 kHz audio in
+`DuplexClient` and request `("text", "audio")` for speech or `("text",)`
+for text. Send 16 kHz audio in
 one-second units. Each unit can include a video frame. The session accepts
 audio and video inputs. It rejects `input.text.append`.
 The deployment uses unsliced frames with 16x downsampling and Canvas M-RoPE.
-Keep `enforce_eager: true` on stage 0 so the Thinker applies the current
-Canvas positions on every forward pass.
+The native runner refreshes Canvas positions before replaying a graph.
 Keep a session within the configured context length. Sliding-window eviction
 is disabled for the hybrid attention and recurrent state. Omit
 `sliding_window_mode` or set it to `"off"`. The session uses the checkpoint's
@@ -619,9 +620,7 @@ greedy decoding with a spoken budget of 24 tokens and non-spoken budgets
 of 45 tokens while listening and 25 while speaking. Set `agent_prefix`
 in `extra_body` to place a voice instruction before the reference audio.
 
-For speech output, select `minicpmo_5_5_audio.yaml` and request both
-`audio` and `text`. The Thinker spans both GPUs. The Talker shares GPU 0
-and the vocoder shares GPU 1. This profile needs the checkpoint's
+Speech output needs the checkpoint's
 `assets/token2wav_causal_vocoder` directory
 and the causal StepAudio2 implementation from `minicpmo-utils[tts]>=2.0.2`. Supply a
 reference WAV in `ref_audio`, for example the checkpoint's `assets/ref_audio_en.wav`.
@@ -649,6 +648,26 @@ flushes all remaining speech without padding the waveform to one second.
 Stage 2 enables the three-code silence prefix and turn-start smoothing
 by default. For checkpoints trained with the earlier empty-buffer policy,
 set `additional_config.tts_silence_prefix` to `false` on that stage.
+
+#### Switching to turn-based speech
+
+The same `minicpmo_5_5.yaml` also serves turn-based chat completions and TTS.
+Select one mode at startup and restart the server to switch modes. The
+default is `duplex`. For `turn`, install `s3tokenizer==0.3.0` and make
+`nvidia-cuda-mps-control` available on the executable path.
+
+```bash
+VLLM_OMNI_MINICPMO_5_5_SESSION_MODE=turn \
+    vllm-omni serve "$MODEL_PATH" --omni --trust-remote-code --port 8099 \
+    --api-server-count 4 \
+    --deploy-config vllm_omni/deploy/minicpmo_5_5.yaml
+```
+
+For high concurrency this command starts four API processes sharing one
+set of stage workers. Keep one API process for the default duplex layout.
+Turn mode places the Talker beside the Thinker on GPU 0. Two Code2Wav
+replicas share GPU 1. See the [deployment details](../design/fullduplex.md#minicpm-o-55-duplex)
+for the graph and synthesis settings.
 
 ### Multiple Frontends
 

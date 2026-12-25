@@ -2831,8 +2831,10 @@ cancels its tasks and releases its recordings.
 
 ## MiniCPM-o 5.5 duplex
 
-Both [deployment profiles](../serving/realtime_duplex_api.md#minicpm-o-55)
-reuse the MiniCPM-o 4.5 transport and session lifecycle.
+The [default deployment](../serving/realtime_duplex_api.md#minicpm-o-55)
+uses `minicpmo_5_5.yaml` for both session modes. It selects the pipeline,
+connectors and stage placement at startup. The default `duplex` mode
+reuses the MiniCPM-o 4.5 transport and session lifecycle.
 `MiniCPMO55DuplexPlugin.plan_append` reserves tokens for each unsliced
 frame grid and, when `slot_protocol` is enabled, for the slot boundaries
 that Stage 0 inserts. Consecutive frames share one video slot. Without
@@ -2852,8 +2854,7 @@ the position delta into decode. During preprocessing it stores the
 scheduled positions in each request's buffer. The native runner consumes
 those slices in batch order using `seq_token_counts` and updates the static
 position tensor before graph replay. The eager forward also accepts
-unconsumed slices. The base profiles remain eager. The two-device
-`minicpmo_5_5_audio_fast.yaml` profile enables decode-only CUDA graphs
+unconsumed slices. The default duplex mode enables decode-only CUDA graphs
 in vLLM and alternates prefill and decode in the local Thinker scheduler.
 The optional `minicpmo_duplex_vision_graphs` path replays the native vision
 tower for unpadded frames of one grid size. The separate
@@ -2868,11 +2869,10 @@ Code2Wav. Use devices with enough memory for the unsharded Thinker.
 Sliding-window eviction would require replaying the Canvas and recurrent
 state. The Talker uses 1D rotary positions.
 
-On devices with native block FP8 support, select
-`--deploy-config vllm_omni/deploy/minicpmo_5_5_audio_fp8.yaml` to quantize
-the Thinker's routed experts at load time. The rest of the Thinker and the
-two speech stages keep the fast profile's precision and device placement.
-This configuration also overlaps the encoders and prepares camera frames
+Both modes require native block FP8 support. The deployment quantizes
+the Thinker's routed experts at load time. For a BF16 comparison on two
+GPUs use `minicpmo_5_5_audio_fast.yaml`.
+The default configuration also overlaps the encoders and prepares camera frames
 on the CPU as soon as they arrive. Early preprocessing is limited to TP1.
 The streaming audio encoder uses pinned host transfers. The incremental
 filterbank reuses unchanged STFT frames after a bitwise self-check against
@@ -2880,10 +2880,13 @@ the checkpoint processor. If that check fails, it recomputes the window.
 For a new accelerator, check the selected MoE kernel and compare response
 accuracy and busy RTF with the BF16 profile on the same sessions.
 
-For live camera input, the opt-in `minicpmo_5_5_audio_low_latency.yaml`
-profile keeps the 448² target area and all input frames. It uses scaled
-JPEG decoding followed by the checkpoint's bicubic resize. A reduced
-JPEG transform can still change pixel values. The worker can start
+For live camera input, the default duplex mode keeps the 448² target
+area and all input frames. Scaled JPEG decoding can change pixel values.
+The camera thread runs the checkpoint's Pillow bicubic resize and packs
+the resulting bytes directly into pinned host memory in patch order.
+The GPU worker uploads one byte per channel. A 256-entry lookup
+table preserves the CPU processor's FP32 normalization values before
+the cast to the vision tower's dtype. The worker can start
 encoding audio while a background thread decodes a camera frame. HiFT uses mixed
 precision for waveform decoding, while the pitch predictor retains its
 native precision. The causal Flow solver runs three steps.
@@ -2912,8 +2915,8 @@ the lookahead, so the connector forwards only fresh codes. The StepAudio2
 solver can return views into shared scratch buffers. Before serving another
 request the vocoder copies any such views into the current turn's state.
 The scratch buffers hold only the configured number of Euler steps.
-The default is ten steps in FP32. The fast profile selects five steps
-and FP16 Flow with `tts_flow_steps` and `tts_flow_fp16`. Its optional
+The unconfigured solver runs ten steps in FP32. The default duplex
+deployment selects three steps and FP16 Flow with `tts_flow_steps` and `tts_flow_fp16`. Its optional
 `tts_cache_setup` stores one reference setup snapshot. Each turn receives
 private Flow and HiFT state, and evicting the voice drops its snapshot.
 With `tts_causal_cuda_graphs` enabled, the worker captures recurring
@@ -2930,9 +2933,12 @@ MRv2. The n-gram configuration on stage 1 reserves the loop's output
 slots. The Talker samples each frame autoregressively and stops at the
 first stop control.
 
-For text-to-speech over chat completions, `minicpmo_5_5_turn.yaml` selects
-the separate Turn pipeline. It uses decode-only CUDA graphs for the
-Thinker and loads Flow and `hift_original.pt` from
+For text-to-speech over chat completions, set
+`VLLM_OMNI_MINICPMO_5_5_SESSION_MODE=turn` before launching the same
+deployment. The Thinker uses full decode graphs and breakable prefill
+graphs with separate capture sizes. Graph breaks let attention and GDN
+read the metadata for the current batch. Turn mode loads Flow and
+`hift_original.pt` from
 the 5.5 checkpoint's `assets/token2wav_causal_vocoder` directory. This
 path reuses the batched Flow and overlap-add HiFT backend with a
 three-code overlap at the connector. The causal duplex backend must
@@ -2944,16 +2950,15 @@ Supply per-request reference audio for voice cloning. Use the standalone
 The fast profiles change the synthesis configuration,
 so compare quality as well as latency before deploying them.
 
-For high-concurrency verbatim speech use
-`--deploy-config vllm_omni/deploy/minicpmo_5_5_turn_throughput.yaml`.
-This profile needs two large-memory CUDA devices and the NVIDIA MPS
+The default turn deployment targets high-concurrency verbatim speech.
+It needs two large-memory CUDA devices and the NVIDIA MPS
 control daemon on the executable path. The Thinker verifies up to 15
 prompt n-gram tokens per step. The Talker shares its GPU. Two Code2Wav
 replicas share the other GPU and receive 50-code chunks, which can delay
 the first packet at low load. Reference-based routing preserves cache
 locality. Use the TTS template with greedy text decoding. The Talker
-samples separately at temperature 0.65. The batched vocoder uses nine
-solver steps and a classifier-free guidance rate of 0.3. Omit
+samples separately at temperature 0.65. The batched vocoder uses eight
+solver steps and a classifier-free guidance rate of 0.25. Omit
 `token2wav_cfg_rate` to keep the checkpoint's guidance rate.
 
 ## Realtime-Venus delegation speech condition

@@ -110,7 +110,14 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         mc = vllm_config.model_config
         graph_mode = vllm_config.compilation_config.cudagraph_mode
         if graph_mode is not None and graph_mode.has_full_cudagraphs() and graph_mode.name != "FULL_DECODE_ONLY":
-            raise ValueError("MiniCPM-o 5.5 supports FULL_DECODE_ONLY or eager execution on stage 0.")
+            # Turn-based GDN and FlashAttention read the live batch metadata
+            # at each break. Duplex also runs the per-session Canvas path.
+            if not (
+                mc.session_mode == "turn"
+                and graph_mode.name == "FULL_AND_PIECEWISE"
+                and getattr(vllm_config.compilation_config, "use_breakable_cudagraph", False)
+            ):
+                raise ValueError("MiniCPM-o 5.5 requires decode-only graphs or breakable turn prefill graphs.")
         self.config = mc.hf_config
         self.multimodal_config = mc.multimodal_config
         self.quant_config = vllm_config.quant_config

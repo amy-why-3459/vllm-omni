@@ -10,23 +10,34 @@ from vllm.model_executor.models.idefics2_vision_model import Idefics2VisionEmbed
 from .plugin import frame_grid
 
 
-def prepare_frame(frame: Image.Image, *, scaled_jpeg: bool = False) -> dict:
+def normalize_pixels(pixels: torch.Tensor) -> torch.Tensor:
+    """Normalize a private float32 buffer in the same order as the CPU processor."""
+    return pixels.div_(255).sub_(0.5).div_(0.5)
+
+
+def prepare_frame(frame: Image.Image, *, scaled_jpeg: bool = False, pinned_bytes: bool = False) -> dict:
     """Pack one RGB frame in row-major NaViT patch order.
 
-    The default follows the checkpoint's PIL bicubic resampling. Scaled
-    JPEG decoding trades exact pixel values for lower processing latency.
+    Keep the checkpoint's PIL bicubic resampling. Scaled JPEG decoding
+    trades exact pixel values for lower processing latency.
     """
     rows, cols = frame_grid(*frame.size)
     patch = 14
     target = (cols * patch, rows * patch)
     if scaled_jpeg and frame.format == "JPEG":
-        # Compute the grid *before* requesting a scaled IDCT. JPEG draft
-        # dimensions round odd edges up. Keep the original field of view.
+        # Compute the grid before the scaled IDCT rounds odd dimensions up.
         frame.draft("RGB", target)
-    image = frame.convert("RGB").resize(target, Image.Resampling.BICUBIC)
-    pixels = torch.from_numpy(np.array(image, dtype=np.float32))
-    pixels.div_(255).sub_(0.5).div_(0.5)
-    pixels = pixels.reshape(rows, patch, cols, patch, 3).permute(4, 1, 0, 2, 3)
+    if frame.mode != "RGB":
+        frame = frame.convert("RGB")
+    image = frame.resize(target, Image.Resampling.BICUBIC)
+    patches = np.asarray(image).reshape(rows, patch, cols, patch, 3).transpose(4, 1, 0, 2, 3)
+    if pinned_bytes:
+        # Fill the final host buffer in patch order on the camera thread.
+        # The GPU worker uploads one byte per channel before normalization.
+        pixels = torch.empty(patches.shape, device="cpu", dtype=torch.uint8, pin_memory=True)
+        np.copyto(pixels.numpy(), patches)
+    else:
+        pixels = normalize_pixels(torch.from_numpy(patches.astype(np.float32, order="C")))
     grid = torch.tensor([[rows, cols]], dtype=torch.long)
     return {"pixel_values": [[pixels.reshape(3, patch, -1)]], "tgt_sizes": [grid]}
 
