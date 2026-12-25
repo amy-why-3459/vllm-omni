@@ -388,3 +388,51 @@ def test_slot_boundaries_preserve_embeddings(ids, expected):
     assert result["inputs_embeds"].flatten().tolist() == expected
     assert state.prepared_inputs_embeds is result["inputs_embeds"]
     assert state.prepared_result["num_input_tokens"] == len(expected)
+
+
+def test_turn_deployment_keeps_causal_duplex_transport_separate():
+    pipeline = OMNI_PIPELINES["minicpmo_5_5_turn"]
+    deploy = load_deploy_config(get_deploy_config_path("minicpmo_5_5_turn.yaml"))
+    stages = merge_pipeline_deploy(pipeline, deploy)
+    assert len(stages) == 3
+    assert all(s.session_mode == "turn" for s in stages)
+    assert pipeline.duplex_plugin is None
+    assert stages[0].yaml_engine_args["enforce_eager"] is False
+    assert stages[0].yaml_engine_args["compilation_config"]["cudagraph_mode"] == "FULL_DECODE_ONLY"
+    assert stages[0].sampling_constraints["stop_token_ids"] == [248101, 248046]
+    assert stages[2].yaml_engine_args["model_arch"] == "MiniCPMO55Code2Wav"
+
+
+@pytest.mark.parametrize(("second_width", "grid_device"), [(224, "cpu"), (448, "meta")])
+def test_vision_merger_grid_device_for_padded_batches(monkeypatch, second_width, grid_device):
+    from vllm_omni.model_executor.models.minicpmo_5_5.thinker import DuplexThinker, MiniCPMO5_5
+
+    grids = torch.tensor([[4, 4], [4, second_width // 56]])
+    frames = [torch.empty(3, 14, width, device="meta") for width in (224, second_width)]
+    data = {"pixel_values": frames, "tgt_sizes": grids}
+
+    def encode(self, batch, mode):
+        assert mode == "16x"
+        assert batch["tgt_sizes"].device.type == grid_device
+        assert batch["pixel_values"] is frames
+        return []
+
+    monkeypatch.setattr(MiniCPMO5_5, "get_vision_hidden_states", encode)
+    thinker = DuplexThinker.__new__(DuplexThinker)
+    assert thinker.get_vision_hidden_states(data) == []
+    assert data["tgt_sizes"] is grids
+
+
+def test_duplex_fast_profile_uses_causal_vocoder_and_decode_graphs():
+    pipeline = OMNI_PIPELINES["minicpmo_5_5_audio"]
+    deploy = load_deploy_config(get_deploy_config_path("minicpmo_5_5_audio_fast.yaml"))
+    stages = merge_pipeline_deploy(pipeline, deploy)
+    assert all(stage.session_mode == "duplex" for stage in stages)
+    assert [stage.yaml_runtime["devices"] for stage in stages] == ["0", "1", "1"]
+    thinker = stages[0].yaml_engine_args
+    assert thinker["tensor_parallel_size"] == 1
+    assert thinker["compilation_config"]["cudagraph_mode"] == "FULL_DECODE_ONLY"
+    assert thinker["additional_config"]["minicpmo_duplex_split_prefill_decode"] is True
+    vocoder = stages[2].yaml_engine_args["additional_config"]
+    assert vocoder["tts_flow_steps"] == 5
+    assert vocoder["tts_flow_fp16"] and vocoder["tts_cache_setup"]

@@ -2849,9 +2849,14 @@ slots. `reconcile_submitted_runtime` removes only the events in that append.
 
 The Thinker maps each frame grid to three Canvas M-RoPE axes and carries
 the position delta into decode. During preprocessing it stores the
-scheduled positions in each request's buffer. Its `forward()` consumes
-those slices in batch order using `seq_token_counts`. Both profiles use
-eager execution because full CUDA graph replay skips this update.
+scheduled positions in each request's buffer. The native runner consumes
+those slices in batch order using `seq_token_counts` and updates the static
+position tensor before graph replay. The eager forward also accepts
+unconsumed slices. The base profiles remain eager. The two-device
+`minicpmo_5_5_audio_fast.yaml` profile enables decode-only CUDA graphs
+and alternates prefill and decode in the local Thinker scheduler. It places
+the entire Thinker on device 0 and shares device 1 between the Talker and
+Code2Wav. Use devices with enough memory for the unsharded Thinker.
 Sliding-window eviction would require replaying the Canvas and recurrent
 state. The Talker uses 1D rotary positions.
 
@@ -2863,8 +2868,25 @@ and starts a fresh repetition window for each unit. The causal vocoder owns
 the lookahead, so the connector forwards only fresh codes. The StepAudio2
 solver can return views into shared scratch buffers. Before serving another
 request the vocoder copies any such views into the current turn's state.
-The scratch buffers hold only the ten Euler steps used for synthesis so
-each session stores history for those steps alone.
+The scratch buffers hold only the configured number of Euler steps.
+The default is ten steps in FP32. The fast profile selects five steps
+and FP16 Flow with `tts_flow_steps` and `tts_flow_fp16`. Its optional
+`tts_cache_setup` stores one reference setup snapshot. Each turn receives
+private Flow and HiFT state, and evicting the voice drops its snapshot.
+
+For text-to-speech over chat completions, `minicpmo_5_5_turn.yaml` selects
+the separate Turn pipeline. It uses decode-only CUDA graphs for the
+Thinker and loads Flow and `hift_original.pt` from
+the 5.5 checkpoint's `assets/token2wav_causal_vocoder` directory. This
+path reuses the batched Flow and overlap-add HiFT backend with a
+three-code overlap at the connector. The causal duplex backend must
+receive fresh codes only. The Turn profile uses the bundled
+`assets/ref_audio_en.wav` for graph warmup and as its fallback voice.
+Supply per-request reference audio for voice cloning. Use the standalone
+`s3tokenizer==0.3.0` for Turn reference graphs. Variants that call
+`.item()` while generating the padding mask cannot be captured.
+The fast profiles change the synthesis configuration,
+so compare quality as well as latency before deploying them.
 
 ## Realtime-Venus delegation speech condition
 
@@ -3037,8 +3059,8 @@ warning once and leaves the duplex hook unbound.
 The boolean Stage 0 additional-config option
 `minicpmo_duplex_split_prefill_decode` defaults to `true` for the
 [single-GPU CUDA deployment](#minicpm-o-encoder-placement) and `false` elsewhere. It applies only
-to the MiniCPM-o 4.5 native-duplex Thinker (enabling it on turn mode, Talker
-or other models logs a warning once and keeps normal scheduling). When
+to MiniCPM-o 4.5 and 5.5 native-duplex Thinkers. Enabling it in Turn mode,
+on the Talker or on other models logs a warning once and keeps normal scheduling. When
 enabled, ready prefill and decode requests run in separate local scheduler
 steps while all running and queued requests use native duplex. An ordinary
 chat request in either group, or an active seeded-isolation step, suspends

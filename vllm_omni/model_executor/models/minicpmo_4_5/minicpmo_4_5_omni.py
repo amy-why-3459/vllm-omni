@@ -449,7 +449,6 @@ class MiniCPMO45OmniForConditionalGeneration(nn.Module, SupportsMultiModal, Supp
         rows: tuple[DuplexSamplingRow, ...],
     ) -> None:
         """Apply MiniCPM duplex policy before the standard model sampler."""
-        del sampling_metadata
         # The previous step's deferred decisions update the session state read below.
         self._commit_minicpmo45_duplex_pending_samples()
         self._minicpmo45_active_duplex_rows = [row.row_idx for row in rows]
@@ -546,6 +545,10 @@ class MiniCPMO45OmniForConditionalGeneration(nn.Module, SupportsMultiModal, Supp
                         force_listen = True
 
             if not force_listen:
+                continue
+            # MiniCPM-o 5.5 only accepts listen at a unit boundary. After
+            # turn_eos its text sampler still needs to generate chunk_eos.
+            if getattr(self, "_listen_at_unit_start_only", False) and sampling_metadata.output_token_ids[row_idx]:
                 continue
             if force_listen and segment_key in force_listen_segments:
                 continue

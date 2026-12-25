@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
-"""Local prefill/decode phase rotation for the MiniCPM-o 4.5 duplex Thinker."""
+"""Local prefill/decode phase rotation for MiniCPM-o duplex Thinkers."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ logger = init_logger(__name__)
 # A held request is never decode-eligible during that schedule() call.
 _HELD_DECODE_STEP = sys.maxsize
 _ROTATION_CONFIG_KEY = "minicpmo_duplex_split_prefill_decode"
-_MINICPMO45_ARCH = "MiniCPMO45OmniForConditionalGeneration"
+_DUPLEX_THINKERS = frozenset({"MiniCPMO45OmniForConditionalGeneration", "MiniCPMO55OmniForConditionalGeneration"})
 
 
 class LocalPDRotator:
@@ -48,13 +48,13 @@ class LocalPDRotator:
         model = getattr(vllm_config, "model_config", None)
         eligible = (
             model is not None
-            and getattr(model, "model_arch", None) == _MINICPMO45_ARCH
+            and getattr(model, "model_arch", None) in _DUPLEX_THINKERS
             and getattr(model, "model_stage", None) == "llm"
             and getattr(model, "session_mode", None) == "duplex"
         )
         if not eligible:
             logger.warning_once(
-                "%s applies only to the MiniCPM-o 4.5 native-duplex Thinker "
+                "%s applies only to the MiniCPM-o 4.5 or 5.5 native-duplex Thinker "
                 "(model_stage='llm', session_mode='duplex'); ignoring option.",
                 _ROTATION_CONFIG_KEY,
             )
