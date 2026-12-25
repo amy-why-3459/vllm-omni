@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import time
@@ -1983,6 +1984,14 @@ class MiniCPMO45Code2Wav(nn.Module):
             )
         finally:
             torch.set_default_dtype(previous_dtype)
+
+        # The eager Euler update and captured solver both read this value.
+        # Apply any override before constructing either backend's graphs.
+        if "token2wav_cfg_rate" in extra:
+            rate = float(extra["token2wav_cfg_rate"])
+            if not math.isfinite(rate) or rate < 0:
+                raise ValueError("token2wav_cfg_rate must be finite and nonnegative")
+            token2wav.flow.decoder.inference_cfg_rate = rate
 
         trt_stepper = None
         # Parsed before the platform branches: a typo in a shared stage config

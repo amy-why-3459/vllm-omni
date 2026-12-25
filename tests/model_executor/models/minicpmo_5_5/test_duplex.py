@@ -479,3 +479,20 @@ def test_duplex_fp8_only_quantizes_thinker_experts_and_keeps_graph_settings():
     assert actual["quantization"] == "online"
     assert actual["quantization_config"] == thinker["quantization_config"]
     assert not _project_omni_stage_engine_args(structured.stage_by_id(1)).get("quantization")
+
+
+def test_high_concurrency_turn_profile():
+    deploy = load_deploy_config(get_deploy_config_path("minicpmo_5_5_turn_throughput.yaml"))
+    assert deploy.cuda_mps
+    assert deploy.stages[2].num_replicas == 2
+    assert deploy.stages[2].devices == "1,1"
+    spec = deploy.stages[0].engine_extras["speculative_config"]
+    assert spec["method"] == "ngram"
+    width = 1 + spec["num_speculative_tokens"]
+    assert width == 16
+    assert deploy.stages[1].engine_extras["speculative_config"]["num_speculative_tokens"] == 24
+    thinker, talker, vocoder = merge_pipeline_deploy(OMNI_PIPELINES["minicpmo_5_5_turn"], deploy)
+    sizes = thinker.yaml_engine_args["compilation_config"]["cudagraph_capture_sizes"]
+    assert all(size % width == 0 for size in sizes)
+    assert max(sizes) == width * thinker.yaml_engine_args["max_num_seqs"]
+    assert talker.session_mode == vocoder.session_mode == "turn"
