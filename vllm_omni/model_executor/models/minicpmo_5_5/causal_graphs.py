@@ -7,7 +7,7 @@ from copy import copy
 import torch
 import torch.nn.functional as F
 
-from ..minicpmo_4_5.code2wav.token2wav import _timestep_frequencies
+from ..minicpmo_4_5.code2wav.token2wav import _timestep_frequencies, _undecorate_dynamo
 from .graphs import UnitGraphs
 
 
@@ -30,7 +30,7 @@ def _istft(magnitude: torch.Tensor, phase: torch.Tensor, window: torch.Tensor, h
 class _Flow:
     def __init__(self, flow):
         self.flow = flow
-        self.graphs = UnitGraphs("causal Flow", 12)
+        self.graphs = UnitGraphs("causal Flow", 96)
 
     def inference_chunk(self, token, spk, cache, last_chunk, n_timesteps):
         names = tuple(cache)
@@ -51,6 +51,9 @@ class _Flow:
 
 def enable_causal_graphs(decoder) -> None:
     """Keep setup, history trimming, pitch/phase, silence gating and final flush in the native implementation."""
+    # StepAudio2 traces its eager encoder again on new chunk/cache shapes.
+    # CUDA graph replay already caches the work for each exact shape.
+    _undecorate_dynamo(decoder.flow.encoder, "forward_chunk")
     model = copy(decoder.hift)
     hop = model.istft_params["hop_len"]
     if (model.istft_params["n_fft"], hop) != (16, 4):
@@ -58,7 +61,7 @@ def enable_causal_graphs(decoder) -> None:
     model.stft_window = model.stft_window.to(decoder.device)
     model._istft = lambda magnitude, phase: _istft(magnitude, phase, model.stft_window, hop)
     decode = model.decode
-    graphs = UnitGraphs("causal HiFT", 12)
+    graphs = UnitGraphs("causal HiFT", 64)
 
     def decode_chunk(x, s, finalize=True):
         # Step-Audio allocates causal convolution padding on the default device.

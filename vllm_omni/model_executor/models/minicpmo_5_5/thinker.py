@@ -133,10 +133,18 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
             from .duplex.prefill import PrefillGraphs
 
             self._prefill_graphs = PrefillGraphs(mc.max_model_len)
+        early = vllm_config.parallel_config.world_size == 1 and vllm_config.additional_config.get(
+            "minicpmo_duplex_early_cpu_preprocessing", False
+        )
         with torch.device("cpu"):
             helper = MiniCPMO55Stage0DuplexRuntime(
-                self, model_path=mc.model, device=str(next(self.thinker.parameters()).device)
+                self,
+                model_path=mc.model,
+                device=str(next(self.thinker.parameters()).device),
+                early_cpu_preprocessing=early,
             )
+        if early:
+            self.early_input_prefetch = helper.prefetch_vision_cpu
         self.preprocess_batch_mrv2 = self._preprocess_batch_mrv2
         self.prepare_positions_mrv2 = apply_canvas_positions
         self._minicpmo45_duplex_data_plane_helper = helper

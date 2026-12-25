@@ -45,6 +45,7 @@ class CausalVocoder:
         flow_fp16: bool = False,
         cache_setup: bool = False,
         cuda_graphs: bool = False,
+        warmup_variable_chunks: bool = False,
     ):
         if not 1 <= flow_steps <= 16:
             raise ValueError("The causal Flow solver supports 1 to 16 steps.")
@@ -68,18 +69,30 @@ class CausalVocoder:
                 enable_causal_graphs(self.decoder)
                 reference = model_path.parent / "ref_audio_en.wav"
                 if reference.is_file():
-                    self._warmup(str(reference))
+                    self._warmup(str(reference), variable_chunks=warmup_variable_chunks)
 
     @torch.inference_mode()
-    def _warmup(self, reference: str) -> None:
+    def _warmup(self, reference: str, *, variable_chunks: bool = False) -> None:
         """Move first-use solver, FFT and convolution initialization off the first live unit."""
         decoder = copy(self.decoder)
         decoder.bounded_vocoder = copy(self.decoder.bounded_vocoder)
-        for _ in range(3):
-            self._start_turn(decoder, reference)
-            pending = [SILENCE_CODE] * (3 + CODES_PER_SECOND)
-            self._render(decoder, pending, False, False)
-            self._render(decoder, pending, True, True)
+        lookahead = decoder.flow.pre_lookahead_len
+        block = CODES_PER_SECOND + lookahead
+        # A partial first flush changes the shape of the next two history
+        # tensors. After three full units both histories are capped at 100
+        # mel frames, so the final length is independent of the first one.
+        tails = range(CODES_PER_SECOND) if variable_chunks else (0,)
+        for tail in tails:
+            first = max(FIRST_FLUSH_MIN, block - tail)
+            for _ in range(3):
+                self._start_turn(decoder, reference)
+                pending = [SILENCE_CODE] * first
+                self._render(decoder, pending, False, False)
+                for _ in range(3):
+                    pending.extend([SILENCE_CODE] * CODES_PER_SECOND)
+                    self._render(decoder, pending, True, False)
+                pending.extend([SILENCE_CODE] * tail)
+                self._render(decoder, pending, True, True)
         self.evict_prompt("", reference)
 
     def _size_solver_workspace(self) -> None:
@@ -230,6 +243,7 @@ class MiniCPMO55Code2Wav(MiniCPMO45Code2Wav):
                 flow_fp16=options.get("tts_flow_fp16", False),
                 cache_setup=options.get("tts_cache_setup", False),
                 cuda_graphs=options.get("tts_causal_cuda_graphs", False),
+                warmup_variable_chunks=options.get("tts_warmup_variable_chunks", False),
             )
 
     def _synthesize(self, items: list[_WorkItem], outputs: list[torch.Tensor]) -> dict[str, _RequestState | None]:

@@ -449,3 +449,33 @@ def test_fast_talker_reserves_a_full_unit_and_stops_on_control(profile):
     assert talker.async_scheduling is False
     assert talker.engine_extras["speculative_config"]["method"] == "ngram"
     assert talker.engine_extras["speculative_config"]["num_speculative_tokens"] == 24
+
+
+def test_duplex_fp8_only_quantizes_thinker_experts_and_keeps_graph_settings():
+    pipeline = OMNI_PIPELINES["minicpmo_5_5_audio"]
+    deploy = load_deploy_config(get_deploy_config_path("minicpmo_5_5_audio_fp8.yaml"))
+    stages = merge_pipeline_deploy(pipeline, deploy)
+    thinker, talker, vocoder = (stage.yaml_engine_args for stage in stages)
+    assert thinker["quantization"] == "online"
+    assert thinker["quantization_config"] == {"moe": "fp8_per_block"}
+    assert thinker["hf_overrides"]["duplex_overlap_encoders"] is True
+    assert thinker["hf_overrides"]["duplex_incremental_fbank"] is True
+    assert thinker["hf_overrides"]["duplex_audio_encoder_pinned_h2d"] is True
+    assert vocoder["additional_config"]["tts_warmup_variable_chunks"] is True
+    assert vocoder["additional_config"]["tts_flow_steps"] == 5
+    for option in ("early_cpu_preprocessing", "prefill_graphs", "vision_graphs", "split_prefill_decode"):
+        assert thinker["additional_config"][f"minicpmo_duplex_{option}"] is True
+    assert not talker.get("quantization") and not vocoder.get("quantization")
+    assert talker["speculative_config"]["num_speculative_tokens"] == 24
+    assert vocoder["additional_config"]["tts_causal_cuda_graphs"] is True
+
+    from vllm_omni.config.omni_config import VllmOmniConfig
+    from vllm_omni.engine.stage_init_utils import _project_omni_stage_engine_args
+
+    structured = VllmOmniConfig.from_pipeline_config(
+        pipeline, deploy_config_path=get_deploy_config_path("minicpmo_5_5_audio_fp8.yaml")
+    )
+    actual = _project_omni_stage_engine_args(structured.stage_by_id(0))
+    assert actual["quantization"] == "online"
+    assert actual["quantization_config"] == thinker["quantization_config"]
+    assert not _project_omni_stage_engine_args(structured.stage_by_id(1)).get("quantization")

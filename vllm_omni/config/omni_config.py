@@ -2065,6 +2065,8 @@ class BaseVllmOmniStageConfig:
     speculative_config: Mapping[str, Any] | None = None
     weight_transfer_config: Mapping[str, Any] | VllmWeightTransferConfig | None = None
     quantization_config: _QuantizationConfigType = None
+    # For LLMs a method and its structured options can be supplied together.
+    quantization_method: str | None = None
 
     @property
     def compilation_config_overridden(self) -> bool:
@@ -2244,6 +2246,11 @@ def _build_common_stage_config_kwargs(
                 _first_defined(engine.weight_transfer_config, deploy.weight_transfer_config)
             ),
             "quantization_config": _copy_value(quantization_config),
+            "quantization_method": (
+                engine.quantization.get("quantization")
+                if topology.execution_type != StageExecutionType.DIFFUSION and isinstance(quantization_config, Mapping)
+                else None
+            ),
         },
         input_proc,
         next_stage_proc,

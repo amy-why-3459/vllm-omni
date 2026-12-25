@@ -53,7 +53,7 @@ class PrefillGraphs:
 
     def __init__(self, max_model_len):
         self.max_model_len = max_model_len
-        self.graphs = UnitGraphs("hybrid prefill", 12)
+        self.graphs = UnitGraphs("hybrid prefill", 18)
 
     def run(self, model, embeds, positions):
         if embeds is None or not embeds.is_cuda or len(embeds) <= 1 or torch.cuda.is_current_stream_capturing():

@@ -1,0 +1,25 @@
+# CUDA TP1 with online block FP8 for the Thinker's routed experts only.
+base_config: minicpmo_5_5_audio_fast.yaml
+
+stages:
+  - stage_id: 0
+    quantization: online
+    quantization_config:
+      moe: fp8_per_block
+    hf_overrides:
+      duplex_overlap_encoders: true
+      duplex_incremental_fbank: true
+      duplex_audio_encoder_pinned_h2d: true
+    additional_config:
+      minicpmo_duplex_split_prefill_decode: true
+      minicpmo_duplex_vision_graphs: true
+      minicpmo_duplex_prefill_graphs: true
+      minicpmo_duplex_early_cpu_preprocessing: true
+  - stage_id: 2
+    additional_config:
+      tts_silence_prefix: true
+      tts_flow_steps: 5
+      tts_flow_fp16: true
+      tts_cache_setup: true
+      tts_causal_cuda_graphs: true
+      tts_warmup_variable_chunks: true

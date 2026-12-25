@@ -251,3 +251,28 @@ def test_batched_turn_prompt_respects_explicit_override(tmp_path):
     model._batched_turn = False
     model._prompt_wav_override = None
     assert model._default_prompt_wav == str(tmp_path / "assets" / "HT_ref_audio.wav")
+
+
+@pytest.mark.parametrize("variable", [False, True])
+def test_causal_warmup_covers_partial_chunks_and_discards_prompt(variable):
+    turns: list[list[tuple[int, bool]]] = []
+
+    class Decoder(_Decoder):
+        def set_stream_cache(self, prompt):
+            super().set_stream_cache(prompt)
+            turns.append([])
+
+        def stream(self, tokens, *, last_chunk, return_waveform):
+            turns[-1].append((len(tokens), last_chunk))
+            return []
+
+    backend = CausalVocoder.__new__(CausalVocoder)
+    backend.decoder = Decoder()
+    backend.silence_prefix = True
+    backend._warmup("ref", variable_chunks=variable)
+    assert backend.decoder.cache == {} and backend._setup is None
+    assert {t[0][0] for t in turns} == (set(range(10, 29)) if variable else {28})
+    assert {t[-1][0] for t in turns} == (set(range(3, 28)) if variable else {3})
+    for turn in turns:
+        assert turn[1:-1] == [(28, False)] * 3
+        assert not turn[0][1] and turn[-1][1]
