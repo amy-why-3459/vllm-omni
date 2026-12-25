@@ -39,3 +39,28 @@ class DuplexVisionEmbeddings(Idefics2VisionEmbeddings):
         rows = (indices // w) * side // h
         cols = (indices % w) * side // w
         return torch.where(mask, rows * side + cols, 0)
+
+
+def encode_uniform_frames(model, pixels, sizes, graphs):
+    """Run the native ViT with a fixed grid. All patches are valid, including after merging."""
+    h, w = sizes[0].tolist()
+    split = model.config.insert_layer_id + 1
+    if split <= 0 or sizes.tolist() != [[h, w]] * len(pixels) or any(p.shape[-1] != 14 * h * w for p in pixels):
+        return None
+
+    def encode(batch, grid):
+        mask = torch.ones((len(batch), 1, h * w), dtype=torch.bool, device=batch.device)
+        hidden = model.vpm.embeddings(batch, patch_attention_mask=mask, tgt_sizes=grid)
+        layers = model.vpm.encoder.layers
+        hidden = model._run_vpm_layers(layers[:split], hidden, None, None)
+        # The upstream merger copies each merged grid from the device to
+        # the host. For these unpadded frames it is known before the call.
+        merger = model.vit_merger
+        merged = []
+        for frame in hidden:
+            frame = frame + merger._apply_window_attention(merger.layer_norm1(frame), h, w)
+            merged.append(merger._apply_mlp_downsample(frame, h, w))
+        hidden = model._run_vpm_layers(layers[split:], torch.stack(merged), None, None)
+        return tuple(model.merger(model.vpm.post_layernorm(hidden), sizes // 2))
+
+    return list(graphs.run((h, w), encode, torch.stack(pixels), sizes.to(pixels[0].device, non_blocking=True)))

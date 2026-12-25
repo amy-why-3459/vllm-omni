@@ -101,6 +101,10 @@ stages:
     max_tokens: 512
     repetition_penalty: 1.0
     detokenize: true
+  renderer_num_workers: 1
+  additional_config:
+    ar_prefill_admission_min_batch: 4
+    ar_prefill_admission_max_wait_ms: 40
 - stage_id: 1
   hf_overrides:
     rope_parameters:
@@ -110,7 +114,7 @@ stages:
         mrope_section: null
   max_num_seqs: 64
   gpu_memory_utilization: 0.15
-  enforce_eager: true
+  enforce_eager: false
   max_num_batched_tokens: 8192
   max_model_len: 4096
   devices: '0'
@@ -125,6 +129,23 @@ stages:
     max_tokens: 4096
     seed: 42
     detokenize: false
+    stop_token_ids:
+    - 1
+  async_scheduling: false
+  attention_backend: FLASH_ATTN
+  max_logprobs: 0
+  kv_cache_memory_bytes: 4294967296
+  speculative_config:
+    method: ngram
+    num_speculative_tokens: 24
+    prompt_lookup_min: 1
+    prompt_lookup_max: 1
+  compilation_config:
+    mode: 0
+    cudagraph_mode: FULL_DECODE_ONLY
+  additional_config:
+    ar_prefill_admission_min_batch: 4
+    ar_prefill_admission_max_wait_ms: 70
 - stage_id: 2
   additional_config:
     generation_max_wait_ms: 10

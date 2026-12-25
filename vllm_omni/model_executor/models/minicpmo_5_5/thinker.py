@@ -25,7 +25,8 @@ from .duplex.canvas import Canvas, apply_canvas_positions
 from .duplex.sampling import UnitSampler
 from .duplex.stage0 import MiniCPMO55Stage0DuplexRuntime
 from .duplex.tool_sampling import SlotDecoder
-from .duplex.vision import DuplexVisionEmbeddings
+from .duplex.vision import DuplexVisionEmbeddings, encode_uniform_frames
+from .graphs import UnitGraphs
 
 
 class DuplexThinker(MiniCPMO5_5):
@@ -36,6 +37,9 @@ class DuplexThinker(MiniCPMO5_5):
         self.vpm.embeddings = DuplexVisionEmbeddings(self.config.vision_config)
         self._duplex_max_sessions = int(getattr(vllm_config.model_config, "duplex_max_sessions", 1) or 1)
         self._enforce_eager = bool(vllm_config.model_config.enforce_eager)
+        self._vision_graphs = None
+        if not self._enforce_eager and vllm_config.additional_config.get("minicpmo_duplex_vision_graphs", False):
+            self._vision_graphs = UnitGraphs("duplex vision", 8)
 
     def init_audio_module(self, *, vllm_config: VllmConfig, prefix: str = ""):
         audio = self.config.audio_config
@@ -61,6 +65,16 @@ class DuplexThinker(MiniCPMO5_5):
 
     def get_vision_hidden_states(self, data, downsample_mode=None):
         pixels = data["pixel_values"]
+        if (
+            getattr(self, "_vision_graphs", None) is not None
+            and pixels
+            and pixels[0].is_cuda
+            and data["tgt_sizes"].device.type == "cpu"
+            and downsample_mode in (None, "16x")
+        ):
+            result = encode_uniform_frames(self, pixels, data["tgt_sizes"], self._vision_graphs)
+            if result is not None:
+                return result
         # Only padded batches rebuild a variable-length attention mask after
         # ViT merging. The merged grid and that mask must share a device.
         # Keep uniform grids on the host for the merger's Python shape reads.
@@ -105,11 +119,20 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         self.omni_pooler_payload_include_hidden = self._emits_downstream_latent
         self.thinker = DuplexThinker(vllm_config=vllm_config, prefix=prefix)
         self.make_empty_intermediate_tensors = self.thinker.make_empty_intermediate_tensors
+        self._prefill_graphs = None
         if mc.session_mode == "turn":
             self.has_preprocess = False
             self.prefer_model_sampler = False
             self.preprocess_keeps_mm_inputs = False
             return
+        if (
+            not mc.enforce_eager
+            and vllm_config.parallel_config.world_size == 1
+            and vllm_config.additional_config.get("minicpmo_duplex_prefill_graphs", False)
+        ):
+            from .duplex.prefill import PrefillGraphs
+
+            self._prefill_graphs = PrefillGraphs(mc.max_model_len)
         with torch.device("cpu"):
             helper = MiniCPMO55Stage0DuplexRuntime(
                 self, model_path=mc.model, device=str(next(self.thinker.parameters()).device)
@@ -150,6 +173,10 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
     ):
         if self.has_preprocess and model_intermediate_buffer is not None:
             apply_canvas_positions(positions, model_intermediate_buffer, seq_token_counts)
+        if self._prefill_graphs is not None and intermediate_tensors is None:
+            hidden = self._prefill_graphs.run(self.thinker, inputs_embeds, positions)
+            if hidden is not None:
+                return hidden
         return self.thinker(
             input_ids=None if inputs_embeds is not None else input_ids,
             positions=positions,
