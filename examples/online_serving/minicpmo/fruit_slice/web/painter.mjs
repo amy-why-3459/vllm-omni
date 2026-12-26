@@ -116,9 +116,20 @@ export class Painter {
     this.camera.height = Math.round(this.h*k)
   }
 
-  snapshot() {
-    // Capture the actual playfield only. No page, diagnostics or DOM overlays.
-    this.camera.getContext('2d').drawImage(this.canvas, 0, 0, this.camera.width, this.camera.height)
+  snapshot(task) {
+    // Reproduce the player's target indicator, without IDs or scene metadata.
+    const g = this.camera.getContext('2d')
+    const {width, height} = this.camera
+    g.drawImage(this.canvas, 0, 0, width, height)
+    if (task) {
+      const size = Math.round(Math.min(width * .078, height * .068))
+      g.font = 'bold ' + size + 'px sans-serif'
+      g.textAlign = 'center'
+      g.fillStyle = '#fff7d4'
+      g.fillRect((width - size*5)/2, 4, size*5, size*1.4)
+      g.fillStyle = '#073c58'
+      g.fillText(task, width/2, 4+size*1.05)
+    }
     return this.camera.toDataURL('image/jpeg', .9).split(',')[1]
   }
 

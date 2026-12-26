@@ -16,10 +16,14 @@ export class Round {
     Object.assign(this, {mode, target, onSlice})
     this.hand = mode === 'hand'
     this.fruits = []
+    this.visibleTargets = new Set()
+    this.rejectedTargets = 0
     this.elapsed = this.score = this.combo = this.peak = this.hits = this.bombs = this.serial = 0
     this.last = -10
     this.next = 0
     this.replay = replay
+    if (replay) this.target = replay.target
+    this.nextSwitch = 0
     this.nextCall = 0
     this.ids = Array.from({length: 99}, (_, i) => i + 1)
     this.wave = 0
@@ -67,6 +71,9 @@ export class Round {
     this.elapsed = Math.min(ROUND, this.elapsed + dt)
     if (this.elapsed >= ROUND) return
     if (this.replay) {
+      while (this.replay.switches?.[this.nextSwitch]?.time <= this.elapsed) {
+        this.target = this.replay.switches[this.nextSwitch++].target
+      }
       while (this.replay.fruits[this.serial]?.start <= this.elapsed) {
         this.fruits.push({...this.replay.fruits[this.serial++]})
       }
@@ -79,12 +86,14 @@ export class Round {
       f.y = h + f.r - 4 * u * (1 - u) * (h * (1 - f.apex) + f.r)
       f.rotation = f.spin * (u - .4)
       f.visible = f.y < h && f.y > 0
+      if (this.mode === 'ai' && f.visible && f.kind === this.target) this.visibleTargets.add(f.id)
     }
     this.fruits = this.fruits.filter(f => this.elapsed - f.start < f.flight)
     if (this.elapsed - this.last > 1.35) this.combo = 0
     while (this.replay && this.replay.calls[this.nextCall]?.time <= this.elapsed) {
       const call = this.replay.calls[this.nextCall++]
       if (call.hit) this.cut(call.id, -.55, false, call.time)
+      else if (call.rejected !== undefined) this.rejectedTargets++
     }
   }
 
@@ -103,8 +112,11 @@ export class Round {
     if (this.mode === 'ai') {
       if (!fruitNames[this.target]) return {ok:false, error:'no_target', id}
       if (f.kind !== this.target) {
+        this.rejectedTargets++
         return {ok:false, error:'wrong_target', id, fruit:names[f.kind], target:names[this.target]}
       }
+      // A voice change and a tool call can arrive between two animation frames.
+      this.visibleTargets.add(id)
     }
     this.fruits.splice(i, 1)
     let points = -30

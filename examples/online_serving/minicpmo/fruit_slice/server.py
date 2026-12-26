@@ -4,6 +4,8 @@
 
 import argparse
 import asyncio
+import base64
+import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -12,11 +14,24 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 WEB = Path(__file__).resolve().parent / "web"
 
 
-async def relay(source, target):
+async def relay(source, target, reference: str | None = None):
     async for message in source:
         if message.type != WSMsgType.TEXT:
             break
-        await target.send_str(message.data)
+        data = message.data
+        if reference:
+            # The audio pipeline can run Code2Wav even for a muted client.
+            # Bind its local voice once, before forwarding any observations.
+            try:
+                event = json.loads(data)
+            except json.JSONDecodeError:
+                event = None
+            if isinstance(event, dict) and event.get("type") == "session.update":
+                if isinstance(event.get("session"), dict):
+                    event["session"]["ref_audio"] = reference
+                    data = json.dumps(event)
+                    reference = None
+        await target.send_str(data)
 
 
 def launch_state(state_file: Path | None) -> str:
@@ -30,7 +45,9 @@ def launch_state(state_file: Path | None) -> str:
     return "offline"
 
 
-def create_app(model_port: int = 18755, state_file: Path | None = None) -> web.Application:
+def create_app(model_port: int = 18755, state_file: Path | None = None, voice: Path | None = None) -> web.Application:
+    reference = "data:audio/wav;base64," + base64.b64encode(voice.read_bytes()).decode("ascii") if voice else None
+
     async def model_status(request):
         try:
             async with ClientSession(timeout=ClientTimeout(total=2)) as client:
@@ -38,7 +55,7 @@ def create_app(model_port: int = 18755, state_file: Path | None = None) -> web.A
                     state = "ready" if response.status == 200 else "unavailable"
         except (ClientError, TimeoutError):
             state = launch_state(state_file)
-        return web.json_response({"state": state}, headers={"Cache-Control": "no-store"})
+        return web.json_response({"state": state, "speech": bool(reference)}, headers={"Cache-Control": "no-store"})
 
     async def realtime(request):
         origin = urlsplit(request.headers.get("Origin", ""))
@@ -50,7 +67,7 @@ def create_app(model_port: int = 18755, state_file: Path | None = None) -> web.A
         params = {"duplex": "1", "autostart": "0", "model": request.query.get("model", "minicpmo-5.5")}
         try:
             async with ClientSession() as client, client.ws_connect(url, params=params, heartbeat=30) as upstream:
-                tasks = [asyncio.create_task(relay(ws, upstream)), asyncio.create_task(relay(upstream, ws))]
+                tasks = [asyncio.create_task(relay(ws, upstream, reference)), asyncio.create_task(relay(upstream, ws))]
                 try:
                     await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 finally:
@@ -80,5 +97,6 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=7865)
     parser.add_argument("--model-port", type=int, default=18755)
     parser.add_argument("--model-state", type=Path, help="Local file with launch phase and process ID")
+    parser.add_argument("--ref-audio", type=Path, help="Checkpoint reference WAV for the audio deployment")
     args = parser.parse_args()
-    web.run_app(create_app(args.model_port, args.model_state), host="127.0.0.1", port=args.port)
+    web.run_app(create_app(args.model_port, args.model_state, args.ref_audio), host="127.0.0.1", port=args.port)

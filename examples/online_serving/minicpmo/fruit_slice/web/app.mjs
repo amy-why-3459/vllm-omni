@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 import {Round, ROUND, names, fruitNames, BOMB} from './engine.mjs'
 import {Painter, loaded} from './painter.mjs'
-import {replay} from './recording.mjs'
-import {RealtimePlayer} from './realtime.mjs'
+import {replay, voiceReplay} from './recording.mjs'
+import {RealtimePlayer, VoicePlayback} from './realtime.mjs'
 
 const $ = id => document.getElementById(id)
 const panel = $('panel'), field = $('field')
@@ -35,8 +35,8 @@ for (let i = 0; i < 25; i++) {
 }
 
 // Short filtered-noise bursts for blade, pulp impact and bomb.
-function unlock() {
-  if (!sound || !window.AudioContext) return
+function unlock(voice = false) {
+  if ((!sound && !voice) || !window.AudioContext) return
   audio ??= new AudioContext()
   if (audio.state === 'suspended') audio.resume().catch(() => {})
 }
@@ -95,6 +95,7 @@ function syncConnect() {
 $('target').onchange = syncConnect
 $('mic').onchange = () => {
   $('micHelp').hidden = !$('mic').checked
+  $('speech').disabled = !$('mic').checked
   $('target').options[0].text = $('mic').checked ? '等我用语音指定' : '请选择一种水果'
   syncConnect()
 }
@@ -107,6 +108,7 @@ function watchModel() {
   stopStatus()
   const line = $('availability')
   const local = isLocal && $('endpoint').value.trim() === localEndpoint
+  $('speechRow').hidden = true
   availability = local ? '检查模型…' : ''
   syncConnect()
   if (!local) return
@@ -116,8 +118,10 @@ function watchModel() {
     try {
       const res = await fetch('/api/model-status', {cache:'no-store', signal})
       if (!res.ok) throw Error()
-      const {state} = await res.json()
+      const {state, speech} = await res.json()
       if (signal.aborted) return
+      $('speechRow').hidden = !speech || !window.AudioContext
+      $('speech').disabled = !$('mic').checked
       if (!Object.hasOwn(modelMessages, state)) throw Error()
       line.hidden = false
       line.dataset.state = state
@@ -142,7 +146,7 @@ function stopAI() {
   ai = null
   connecting = false
   $('connect').textContent = '连接并开始'
-  for (const id of ['demo','connect','mic','model','endpoint','target']) $(id).disabled = false
+  for (const id of ['demo','voiceDemo','connect','mic','speech','model','endpoint','target']) $(id).disabled = false
 }
 function showHome() {
   stopAI()
@@ -173,8 +177,9 @@ $('help').onclick = () => show('guide','怎么玩')
 $('ai').onclick = () => showAI()
 $('play').onclick = () => start('hand')
 $('demo').onclick = () => start('demo')
+$('voiceDemo').onclick = () => start('demo', voiceReplay)
 $('connect').onclick = () => start('ai')
-$('restart').onclick = () => start(round.mode)
+$('restart').onclick = () => start(round.mode, round.replay)
 $('pause').onclick = pause
 $('resume').onclick = resume
 
@@ -192,9 +197,10 @@ function changeTarget(name, voice = false) {
 }
 $('liveTarget').onchange = () => changeTarget($('liveTarget').value)
 
-function start(which) {
+function start(which, recording = replay) {
   if (connecting) return
-  unlock()
+  const speak = which === 'ai' && $('mic').checked && !$('speechRow').hidden && $('speech').checked
+  unlock(speak)
   effect('click')
   if (which === 'ai') showAI('', false)
   else showHome()
@@ -213,8 +219,8 @@ function start(which) {
     $('liveTarget').hidden = which !== 'ai'
     $('liveTarget').value = $('target').value
     $('combo').hidden = true
-    $('player').textContent = which === 'demo' ? '实机回放 · 只切' + fruitNames[replay.target]
-      : 'MiniCPM-o 5.5' + ($('mic').checked ? ' · 语音开启' : '')
+    $('player').textContent = which === 'demo' ? '实机回放 · 只切' + fruitNames[recording.target]
+      : 'MiniCPM-o 5.5' + ($('mic').checked ? ' · 语音指挥' : '')
     $('log').textContent = which === 'demo' ? 'MiniCPM-o 5.5' : task || '等待语音指定水果'
     $('hint').textContent = which === 'hand' ? '划过水果，躲开炸弹！' : ''
     if (which === 'ai' && target < 0) $('hint').textContent = '请说“只切西瓜”或点上方选择'
@@ -222,7 +228,7 @@ function start(which) {
       painter.split(f,angle,points,round.elapsed)
       effect(f.kind === BOMB ? 'bomb' : 'slice')
       if (which !== 'hand') $('log').textContent = '切中 ' + f.id + ' 号' + names[f.kind] + '  ·  ' + (points>0?'+':'') + points
-    }, which === 'demo' ? replay : null)
+    }, which === 'demo' ? recording : null)
     painter = new Painter(field)
     lastFrame = performance.now()
     tick(lastFrame)
@@ -233,19 +239,23 @@ function start(which) {
   }
   connecting = true
   $('connect').textContent = '连接中…'
-  for (const id of ['demo','connect','mic','model','endpoint','target']) $(id).disabled = true
+  for (const id of ['demo','voiceDemo','connect','mic','speech','model','endpoint','target']) $(id).disabled = true
   const client = ai = new RealtimePlayer({
     endpoint: $('endpoint').value.trim(), model: $('model').value.trim(), task,
-    snapshot: () => painter.snapshot(), onReady: begin,
+    snapshot: goal => painter.snapshot(goal), onReady: begin,
+    playback: speak ? new VoicePlayback(audio) : null,
     onTarget: name => changeTarget(name, true),
     onListening: active => {
-      $('log').textContent = active ? '正在听新的目标…' : '没听清，继续只切' + fruitNames[round.target]
+      $('log').textContent = active ? '正在听新的目标…'
+        : round.target < 0 ? '请再说一次水果名' : '继续只切' + fruitNames[round.target]
     },
     onCall: id => {
       const result = round.cut(id)
       if (result.error === 'wrong_target') $('log').textContent = '已跳过' + result.fruit + '，只切' + result.target
       if (result.error === 'not_visible') $('log').textContent = id + ' 号已离场，等待下一刀'
-      return result
+      // Keep the score in the HUD. Sending it back on every hit often
+      // encourages spoken play-by-play while the user is giving commands.
+      return result.ok ? {ok:true, id, fruit:result.fruit} : result
     },
     onError: err => showAI(err),
   })
@@ -257,10 +267,16 @@ function tick(now) {
   const dt = Math.max(0, (now - lastFrame) / 1000)
   lastFrame = now
   const before = round.nextCall
+  const previousTarget = round.target
   if (round.mode !== 'ai' || round.target >= 0) round.step(dt, painter.w, painter.h)
+  if (round.replay && round.target !== previousTarget) {
+    $('player').textContent = '实机回放 · 只切' + fruitNames[round.target]
+    $('log').textContent = '语音换目标，' + taskFor(fruitNames[round.target])
+  }
   if (round.replay && before !== round.nextCall) {
-    const call = replay.calls[round.nextCall-1]
-    if (!call.hit) $('log').textContent = call.id + ' 号未命中'
+    const call = round.replay.calls[round.nextCall-1]
+    if (!call.hit) $('log').textContent = call.rejected !== undefined
+      ? '已跳过' + fruitNames[call.rejected] + '，只切' + fruitNames[round.target] : call.id + ' 号未命中'
   }
   painter.draw(round)
   const seconds = Math.ceil(ROUND - round.elapsed)
@@ -302,7 +318,12 @@ function end() {
   $('restart').textContent = round.mode === 'demo' ? '重新观看' : '再来一局'
   $('award').textContent = record ? '新纪录！' : round.mode === 'demo' ? '回放得分' : '本局得分'
   $('total').textContent = round.score
-  $('stats').textContent = '切中 ' + round.hits + ' 颗  ·  最高 ' + round.peak + ' 连击  ·  炸弹 ' + round.bombs + ' 次'
+  if (round.hand) {
+    $('stats').textContent = '切中 ' + round.hits + ' 颗  ·  最高 ' + round.peak + ' 连击  ·  炸弹 ' + round.bombs + ' 次'
+  } else {
+    const total = round.replay ? '' : ' / ' + round.visibleTargets.size
+    $('stats').textContent = '切中目标 ' + round.hits + total + ' 颗  ·  拦截误切 ' + round.rejectedTargets + ' 次'
+  }
   show('break', round.mode === 'demo' ? '回放结束' : '时间到！')
 }
 const point = e => ({x:e.clientX,y:e.clientY})
@@ -339,6 +360,7 @@ document.addEventListener('visibilitychange', () => {
   else pause()
 })
 window.addEventListener('pagehide', showHome)
-if (new URLSearchParams(location.search).get('replay') === '1') {
-  loaded.then(() => { if (mode === 'home' && !panel.open) start('demo') })
+const requestedReplay = new URLSearchParams(location.search).get('replay')
+if (requestedReplay === '1' || requestedReplay === 'voice') {
+  loaded.then(() => { if (mode === 'home' && !panel.open) start('demo', requestedReplay === 'voice' ? voiceReplay : replay) })
 }
