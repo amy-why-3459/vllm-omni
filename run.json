@@ -1,0 +1,46 @@
+{
+  "vllm_omni": "4a6afac0e110b8789bcd7cf0863ee67e350f88b2",
+  "vllm": "0.36.0 (770a0d5ea)",
+  "vllm_ascend": "3f7a35b5c",
+  "cann": "9.3.0.P253",
+  "device": "1 x Ascend 950DT",
+  "config": "vllm_omni/deploy/minicpmo_4_5.yaml",
+  "checkpoint": "OpenBMB/MiniCPM-o-4_5",
+  "weights_modelscope_revision": "57e2a63b47677b063558c717054de405d88a43d1",
+  "endpoint": "/v1/chat/completions",
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Say only the words 'Good morning. The sky is blue.'"
+      }
+    ],
+    "modalities": [
+      "text",
+      "audio"
+    ],
+    "chat_template_kwargs": {
+      "use_tts_template": true,
+      "enable_thinking": false
+    },
+    "temperature": 0,
+    "seed": 42,
+    "max_tokens": 128,
+    "stream": false
+  },
+  "response_id": "chatcmpl-9586adfef3cb473a",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "role": "assistant",
+      "audio_file": "reply.wav",
+      "sha256": "f0d02f273fe580f37d413094fbeca4d1775b038fadbd914b3f204a0538734b5f",
+      "sample_rate": 24000,
+      "frames": 63360,
+      "channels": 1,
+      "content": "Good morning. The sky is blue."
+    }
+  ],
+  "stage_trace": "[OmniTiming] req=chatcmpl-9586adfef3cb473a-99d7d24d total=0.59s preprocess=0.00s engine=0.59s stages=[0:0.12s,1:0.42s,2:0.59s] transfers=[0->1=0.00ms,1->2=0.00ms]"
+}
