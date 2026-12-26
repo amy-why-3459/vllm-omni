@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 """Worker-side patch packing and position buckets for MiniCPM-o 5.5."""
 
+from functools import lru_cache
+
 import numpy as np
 import torch
 from PIL import Image
@@ -15,8 +17,41 @@ def normalize_pixels(pixels: torch.Tensor) -> torch.Tensor:
     return pixels.div_(255).sub_(0.5).div_(0.5)
 
 
+# The 8-bit Pillow resampler leaves two bits of headroom for negative lobes.
+_BITS = 22
+
+
+@lru_cache(maxsize=32)
+def _bicubic_axis(source: int, target: int, device: torch.device):
+    """Pillow bicubic (a = -0.5), with truncated and renormalized edge filters."""
+    scale = source / target
+    width = max(scale, 1.0)
+    center = (np.arange(target) + 0.5) * scale
+    start = np.maximum((center - 2 * width + 0.5).astype(np.int64), 0)
+    index = start[:, None] + np.arange(int(np.ceil(4 * width)))
+    x = np.abs((index - center[:, None] + 0.5) * (1.0 / width))
+    coeff = np.where(x < 1, (1.5 * x - 2.5) * x * x + 1, -0.5 * (((x - 5) * x + 8) * x - 4))
+    coeff[(index >= source) | (x >= 2)] = 0
+    coeff /= coeff.cumsum(axis=1)[:, -1:]
+    weights = (coeff * (1 << _BITS) + np.copysign(0.5, coeff)).astype(np.int32)
+    return torch.from_numpy(index.clip(max=source - 1).reshape(-1)).to(device), torch.from_numpy(weights).to(device)
+
+
+def resize_rgb(pixels: torch.Tensor, height: int, width: int) -> torch.Tensor:
+    # Round and clip after each axis, including in the downsampling case.
+    for dim, target in ((1, width), (0, height)):
+        if pixels.shape[dim] == target:
+            continue
+        indices, coeff = _bicubic_axis(pixels.shape[dim], target, pixels.device)
+        samples = pixels.index_select(dim, indices).unflatten(dim, coeff.shape)
+        weights = coeff[:, :, None] if dim == 1 else coeff[:, :, None, None]
+        result = (samples * weights).sum(dim=dim + 1, dtype=torch.int32)
+        pixels = result.add_(1 << (_BITS - 1)).bitwise_right_shift_(_BITS).clamp_(0, 255).byte()
+    return pixels
+
+
 def prepare_frame(frame: Image.Image, *, scaled_jpeg: bool = False, pinned_bytes: bool = False) -> dict:
-    """Pack one RGB frame in row-major NaViT patch order.
+    """Prepare a camera frame for NaViT, deferring small RGB resizes to the worker.
 
     Keep the checkpoint's PIL bicubic resampling. Scaled JPEG decoding
     trades exact pixel values for lower processing latency.
@@ -29,6 +64,25 @@ def prepare_frame(frame: Image.Image, *, scaled_jpeg: bool = False, pinned_bytes
         frame.draft("RGB", target)
     if frame.mode != "RGB":
         frame = frame.convert("RGB")
+    grid = torch.tensor([[rows, cols]], dtype=torch.long, device="cpu")
+    # Bound the transfer and the separable filter workspace. Large unscaled
+    # images stay on the Pillow path instead of crossing PCIe at full size.
+    # Some Pillow releases resize the vertical axis first when it
+    # shrinks substantially more. Intermediate byte rounding is order
+    # dependent, so let the installed Pillow handle those shapes.
+    horizontal_first = frame.height - target[1] <= max(0, 2 * (frame.width - target[0]))
+    if (
+        pinned_bytes
+        and horizontal_first
+        and frame.width <= 2 * target[0]
+        and frame.height <= 2 * target[1]
+        and max(target) <= 2048
+    ):
+        rgb = np.asarray(frame)
+        pixels = torch.empty(rgb.shape, device="cpu", dtype=torch.uint8, pin_memory=True)
+        np.copyto(pixels.numpy(), rgb)
+        return {"pixel_values": [[pixels]], "tgt_sizes": [grid], "camera_grid": (rows, cols)}
+
     image = frame.resize(target, Image.Resampling.BICUBIC)
     patches = np.asarray(image).reshape(rows, patch, cols, patch, 3).transpose(4, 1, 0, 2, 3)
     if pinned_bytes:
@@ -38,7 +92,6 @@ def prepare_frame(frame: Image.Image, *, scaled_jpeg: bool = False, pinned_bytes
         np.copyto(pixels.numpy(), patches)
     else:
         pixels = normalize_pixels(torch.from_numpy(patches.astype(np.float32, order="C")))
-    grid = torch.tensor([[rows, cols]], dtype=torch.long)
     return {"pixel_values": [[pixels.reshape(3, patch, -1)]], "tgt_sizes": [grid]}
 
 
