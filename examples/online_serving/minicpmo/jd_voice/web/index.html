@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>京东语音导购 · MiniCPM-o 5.5</title>
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="icon" href="data:," />
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="bag" viewBox="0 0 24 24">
+        <path d="M5 8h14l1 13H4L5 8Z" />
+        <path d="M9 10V6a3 3 0 0 1 6 0v4" />
+      </symbol>
+      <symbol id="microphone" viewBox="0 0 24 24">
+        <rect x="9" y="2.5" width="6" height="13" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M9 21.5h6" />
+      </symbol>
+      <symbol id="forward" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></symbol>
+      <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11" /></symbol>
+      <symbol id="shield" viewBox="0 0 24 24">
+        <path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5Z" />
+        <path d="m9 11 2 2 4-4" />
+      </symbol>
+    </svg>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <span class="logo"
+            ><svg><use href="#bag" /></svg></span
+          >京东语音导购
+        </div>
+        <div class="health"><span>MiniCPM-o 5.5</span><span id="health" role="status">正在连接</span></div>
+      </div>
+    </header>
+    <main class="wrap">
+      <aside>
+        <section class="console">
+          <p class="eyebrow"><i></i>语音助手</p>
+          <h1 id="headline">想看哪一件？</h1>
+          <p class="intro" id="intro">开启麦克风，说出你的购物指令。</p>
+          <button class="mic" id="mic" disabled aria-pressed="false">
+            <svg><use href="#microphone" /></svg><span id="micText">开启语音</span>
+            <span class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span>
+          </button>
+          <div class="hint">试着说，也可以直接点击</div>
+          <div class="commands">
+            <button data-command="打开京东">
+              <b>01</b>打开京东<svg><use href="#out" /></svg>
+            </button>
+            <button data-command="搜索羽绒服">
+              <b>02</b>搜索羽绒服<svg><use href="#out" /></svg>
+            </button>
+            <button data-command="打开第二件">
+              <b>03</b>打开第二件<svg><use href="#out" /></svg>
+            </button>
+          </div>
+          <form id="form">
+            <input
+              type="text"
+              placeholder="输入指令，如「返回列表」"
+              aria-label="文字指令"
+              id="command"
+              maxlength="64"
+              required
+              autocomplete="off"
+            />
+            <button aria-label="发送指令">
+              <svg><use href="#forward" /></svg>
+            </button>
+          </form>
+          <div class="notice" aria-live="polite">
+            <div id="status">请允许弹出京东窗口。如需登录或验证，请在京东窗口中手动完成。</div>
+            <button hidden id="retry">重新打开京东窗口 ↗</button>
+          </div>
+        </section>
+        <p class="privacy">
+          <svg><use href="#shield" /></svg>仅浏览商品，不加购、不下单、不付款
+        </p>
+      </aside>
+      <section class="catalog" aria-labelledby="title">
+        <div class="section-top">
+          <div>
+            <h2 id="title">羽绒服</h2>
+            <p id="origin">京东公开榜单选款 · 说编号时请以本页为准</p>
+          </div>
+          <button class="outline" id="back" hidden>← 返回列表</button>
+          <button class="outline" id="sync">同步搜索结果</button>
+        </div>
+        <div id="grid"></div>
+        <div id="detail" hidden></div>
+        <footer>京东可能要求登录或访问验证，请在京东窗口手动完成。价格、库存和款式以商品页为准。</footer>
+      </section>
+    </main>
+    <dialog id="help" aria-labelledby="help-title">
+      <h2 id="help-title">同步京东搜索结果</h2>
+      <p>
+        默认展示京东公开榜单中的 6
+        件示例商品，编号与京东实时排序可能不同。要按搜索页的顺序选款，可在电脑上安装可选扩展。
+      </p>
+      <ol>
+        <li>下载并解压<a href="/jd-voice-bridge.zip" download>搜索同步扩展</a>。</li>
+        <li>打开 Chrome 或 Edge 的扩展管理页，打开开发者模式，选择“加载已解压的扩展程序”，选中解压目录。</li>
+        <li>
+          用 127.0.0.1 或 localhost 的 7867 端口打开此页，重新说“搜索羽绒服”。若京东要求登录或验证，请手动完成。
+        </li>
+      </ol>
+      <p>
+        扩展仅读取此页打开的京东搜索页上的商品编号、标题和图片。看到“京东搜索页同步”后，按导购页显示的编号选款。
+      </p>
+      <form method="dialog"><button class="outline">知道了</button></form>
+    </dialog>
+  </body>
+</html>

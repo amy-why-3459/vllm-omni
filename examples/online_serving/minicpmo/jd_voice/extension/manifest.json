@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "京东搜索同步 · 本地语音导购",
+  "version": "1.0.0",
+  "description": "将导购窗口打开的京东搜索页前六件可见商品同步到本机 7867 端口。",
+  "content_scripts": [{
+    "matches": ["https://search.jd.com/Search*", "https://search.jd.com/search*"],
+    "js": ["search.js"],
+    "run_at": "document_idle"
+  }]
+}
