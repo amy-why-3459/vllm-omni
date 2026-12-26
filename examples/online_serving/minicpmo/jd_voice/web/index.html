@@ -79,7 +79,7 @@
               placeholder="输入指令，如「返回列表」"
               aria-label="文字指令"
               id="command"
-              maxlength="64"
+              maxlength="256"
               required
               autocomplete="off"
             />
@@ -88,6 +88,12 @@
             </button>
           </form>
           <div class="notice" aria-live="polite">
+            <div class="task-buttons">
+              <button id="cancel" hidden>停止任务</button>
+              <button id="floating" hidden>悬浮窗 ↗</button>
+            </div>
+            <div id="transcript"></div>
+            <ol id="steps"></ol>
             <div id="bridgeStatus"></div>
             <div id="status">请允许弹出京东窗口。如需登录或验证，请在京东窗口中手动完成。</div>
           </div>
@@ -105,6 +111,15 @@
           <button class="outline" id="back" hidden>← 返回列表</button>
           <button class="outline" id="sync">京东扩展</button>
         </div>
+        <section class="example">
+          <b>试试连续指令</b>
+          <button id="sample">搜索羽绒服，筛选一千元以内的三款，比较价格和评价</button>
+        </section>
+        <section id="summary" hidden>
+          <button class="outline" id="download">下载清单 ↓</button>
+          <pre id="report"></pre>
+        </section>
+        <button class="outline" id="examples" hidden>改用羽绒服榜单示例</button>
         <div id="grid"></div>
         <div id="detail" hidden></div>
         <footer>京东可能要求登录或访问验证，请在京东窗口手动完成。价格、库存和款式以商品页为准。</footer>
@@ -112,21 +127,20 @@
     </main>
     <dialog id="help" aria-labelledby="help-title">
       <h2 id="help-title">京东滚动与搜索同步</h2>
-      <p>导购页直接支持“向下滑”“向上滑”“回到顶部”和“滑到底部”。控制另一个窗口中的京东页面需要安装扩展 1.1。</p>
+      <p>导购页直接支持“向下滑”“向上滑”“回到顶部”和“滑到底部”。控制另一个窗口中的京东页面需要安装扩展 2.0。</p>
       <ol>
         <li>
-          下载并解压<a href="/jd-voice-bridge.zip" download>京东语音扩展 1.1</a>。如果已安装
-          1.0，请替换原文件，在扩展管理页重新加载并确认新增的网站权限。
+          下载并解压<a href="/jd-voice-bridge.zip" download>京东语音扩展 2.0</a>。如果已安装
+          旧版本，请替换原文件，在扩展管理页重新加载并确认新增的网站权限。
         </li>
         <li>打开 Chrome 或 Edge 的扩展管理页，打开开发者模式，选择“加载已解压的扩展程序”，选中解压目录。</li>
         <li>
           用 127.0.0.1 或 localhost 的 7867
-          端口打开此页，重新说“打开京东”或“搜索羽绒服”。看到“京东滚动已连接”后，说“向下滑”。
+          端口打开此页，重新说“打开京东”或“搜索羽绒服”。看到“京东扩展已连接”后，说“向下滑”。
         </li>
       </ol>
       <p>
-        扩展可滚动导购页打开的京东首页、搜索和商品详情。登录和验证页不能操作。只有搜索页会同步商品编号、标题和图片。未同步时，编号按导购页的
-        6 件榜单示例排列。
+        扩展可滚动导购页打开的京东首页、搜索和商品详情。登录和验证页不能操作。搜索和详情页会同步商品编号、标题、图片、价格、评价、规格与店铺。语音任务结束后会向本机模型返回最多六件商品的摘要。未同步时停止自动选款。
       </p>
       <form method="dialog"><button class="outline">知道了</button></form>
     </dialog>

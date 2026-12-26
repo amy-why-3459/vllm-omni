@@ -5,9 +5,23 @@ export const HOME = 'https://www.jd.com/'
 export const SEARCH = 'https://search.jd.com/Search'
 export const NO_ACTION = '没有执行操作。可以说“搜索羽绒服”“向下滑”或“打开第二件”。'
 export const INVALID = '只能浏览商品，不能加购、下单或支付。'
-const forbidden = /下单|支付|结算|加购|购物车|购买|付款|转账|确认收货|提交订单|买下|买第|付钱|下个单/
-const cancel = /不要|不用|不想|别|取消|停止|不看|不打开|忽略/
-const numbers = '零一二三四五六七八九十'
+export const forbidden =
+  /登录|验证码|密码|领券|收藏|加入购物袋|买单|现在买|下单|支付|结算|加购|购物车|购买|付款|转账|确认收货|提交订单|买下|买第|付钱|下个单/
+export const cancel = /不要|不用|不想|别|取消|停止|不看|不打开|忽略/
+export function number(word) {
+  if (/^\d+(\.\d+)?$/.test(word)) return Number(word)
+  const digits = '零一二三四五六七八九'
+  let total = 0,
+    n = 0
+  for (const c of word.replaceAll('两', '二')) {
+    if (digits.includes(c)) n = digits.indexOf(c)
+    else {
+      total += (n || 1) * { 十: 10, 百: 100, 千: 1000, 万: 10000 }[c]
+      n = 0
+    }
+  }
+  return total + n
+}
 const safeSku = (sku) => typeof sku === 'string' && /^\d{5,18}$/.test(sku)
 
 export function cleanItem(row) {
@@ -26,10 +40,21 @@ export function cleanItem(row) {
   } catch {
     /* Keep the text and SKU if the photo is missing. */
   }
+  const field = (v, max) =>
+    typeof v === 'string'
+      ? v
+          .replace(/[\u0000-\u001f]/g, ' ')
+          .trim()
+          .slice(0, max)
+      : ''
   return {
     sku: row.sku,
+    price: Number.isFinite(row.price) && row.price > 0 && row.price <= 1e8 ? row.price : null,
+    reviews: field(row.reviews, 38),
+    shop: field(row.shop, 60),
+    specs: field(row.specs, 180),
     image,
-    title: row.title.trim().slice(0, 100),
+    title: field(row.title, 120),
     brand: typeof row.brand === 'string' ? row.brand.slice(0, 24) : '',
     description: typeof row.description === 'string' ? row.description.slice(0, 48) : '',
   }
@@ -66,40 +91,21 @@ export function fromText(raw) {
   if ((text.match(/第/g) || []).length > 1) return { action: 'ignore' }
   if (/最后一[件款个条]/.test(text)) return { action: 'detail', index: -1 }
   const n =
-    text.match(/第([0-9]+|[一二三四五六七八九十两])(?:件|款|个|号|条|商品|羽绒服|$)/) ||
-    text.match(/^(?:打开|看看|选择|选|查看)?([0-9]+|[一二三四五六七八九十两])(?:号|$)/)
+    text.match(/第([0-9]+|[一二三四五六七八九十两]{1,3})(?:件|款|个|号|条|商品|羽绒服|$)/) ||
+    text.match(/^(?:打开|看看|选择|选|查看)?([0-9]+|[一二三四五六七八九十两]{1,3})(?:号|$)/)
   if (n)
     return {
       action: 'detail',
-      index: n[1] === '两' ? 2 : numbers.includes(n[1]) ? numbers.indexOf(n[1]) : Number(n[1]),
+      index: number(n[1]),
     }
   if (text.includes('第')) return { action: 'ignore' }
-  if (/羽绒服|羽绒衣|羽绒外套|鹅绒服/.test(text)) {
-    const keyword = text
-      .replace(/^.*?(?:搜索|搜一下|查找|帮我找|想看|看看|搜)/, '')
-      .replace(/^(一下|一件|京东)/, '')
+  if (/搜索|搜一下|查找|帮我找|搜|羽绒服|羽绒衣|羽绒外套|鹅绒服/.test(text)) {
+    const keyword = text.replace(/^.*?(?:搜索|搜一下|查找|帮我找|想看|看看|搜)/, '').replace(/^(一下|一件|京东)/, '')
     return { action: 'search', keyword }
   }
   if (/^(请|帮我|麻烦|请帮我)?(打开|进入|访问|去|回到)?京东(商城|首页|网站|主页)?$/.test(text))
     return { action: 'home' }
   return { action: 'ignore' }
-}
-
-// Both fields come from the same utterance. Reject unsafe wording and index conflicts.
-export function fromSpeech({ spoken, text }) {
-  if (!spoken || typeof spoken !== 'string' || cancel.test(spoken)) return { action: 'ignore' }
-  if (forbidden.test(spoken)) return { action: 'blocked' }
-  const raw = fromText(spoken)
-  const normalized = fromText(text)
-  if (raw.action === 'scroll' || normalized.action === 'scroll') {
-    if (raw.direction !== normalized.direction) return { action: 'ignore' }
-    return normalized
-  }
-  if (normalized.action === 'detail' && (raw.action !== 'detail' || raw.index !== normalized.index))
-    return { action: 'ignore' }
-  if (raw.action === 'detail' && normalized.action !== 'detail') return { action: 'ignore' }
-  if (normalized.action === 'home' && !spoken.includes('京东')) return { action: 'ignore' }
-  return normalized
 }
 
 export function resolveCommand(command, rows) {
@@ -112,8 +118,8 @@ export function resolveCommand(command, rows) {
   if (action === 'home') return { action, url: HOME, label: '打开京东', message: '已请求打开京东首页' }
   if (action === 'search') {
     const q = keyword.trim().replace(/羽绒衣|羽绒外套/g, '羽绒服')
-    if (cancel.test(q) || !/^[\p{Script=Han}a-zA-Z0-9\s]{1,32}$/u.test(q) || !/羽绒服|鹅绒服/.test(q))
-      return { error: '这个演示只支持搜索羽绒服，请试试“搜索羽绒服”。' }
+    if (cancel.test(q) || !/^[\p{Script=Han}a-zA-Z0-9 .+_-]{1,48}$/u.test(q) || !/[\p{Script=Han}a-zA-Z0-9]/u.test(q))
+      return { error: '请输入有效的商品关键词，最多 48 个字符。' }
     const url = new URL(SEARCH)
     url.searchParams.set('keyword', q)
     url.searchParams.set('enc', 'utf-8')
@@ -121,7 +127,7 @@ export function resolveCommand(command, rows) {
   }
   if (action === 'back') return { action, label: '返回列表', message: '已回到选款列表' }
   if (action === 'detail') {
-    if (!rows.length) return { error: '当前列表为空，请先搜索羽绒服。' }
+    if (!rows.length) return { error: '当前列表为空，请先搜索商品。' }
     if (!Number.isInteger(index) || (index !== -1 && (index < 1 || index > rows.length)))
       return { error: '请说清商品编号，可选 1 到 ' + rows.length + '。' }
     const position = index === -1 ? rows.length : index
@@ -141,20 +147,8 @@ export function resolveCommand(command, rows) {
 
 // Keep the displayed shortlist stable until an explicit new search.
 export function shortlist(rows, query) {
-  const words = [
-    '波司登',
-    '伯希和',
-    '男款',
-    '女款',
-    '连帽',
-    '长款',
-    '短款',
-    '毛领',
-    '工装',
-    '加厚',
-    '防风',
-    '户外',
-  ]
+  if (!/羽绒服|鹅绒服/.test(query)) return []
+  const words = ['波司登', '伯希和', '男款', '女款', '连帽', '长款', '短款', '毛领', '工装', '加厚', '防风', '户外']
   const normalized = query.replace(/男士|男生|男装|男式/, '男款').replace(/女士|女生|女装|女式/, '女款')
   const terms = words.filter((s) => normalized.includes(s))
   return rows.filter((row) => terms.every((s) => (row.title + row.brand + row.description).includes(s)))

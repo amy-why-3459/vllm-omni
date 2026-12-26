@@ -652,3 +652,75 @@ dialog button {
   color: #197755;
   font-weight: 600;
 }
+.example,
+#summary {
+  padding: 16px 20px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin-bottom: 16px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.example button,
+.task-buttons button {
+  color: #b22131;
+  text-align: left;
+  margin-left: 10px;
+}
+.task-buttons {
+  display: flex;
+  justify-content: flex-end;
+}
+#steps {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+#steps li {
+  padding: 0;
+  font-size: 13px;
+}
+#steps li[data-done] {
+  color: #197755;
+}
+#steps li[data-done]::before {
+  content: '✓ ';
+}
+#download {
+  float: right;
+}
+#report {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  margin: 0;
+  max-height: 330px;
+  overflow: auto;
+}
+.floating {
+  padding: 14px 20px;
+  font-size: 14px;
+  background: var(--ink);
+  color: white;
+}
+.floating p {
+  margin-top: 8px;
+  color: #e1e5f2;
+}
+.info p {
+  overflow-wrap: anywhere;
+}
+#transcript:not(:empty) {
+  margin-top: 8px;
+  padding: 8px 10px;
+  color: var(--ink);
+  background: #f6f6f7;
+  border-radius: 9px;
+}
+#examples {
+  margin-bottom: 12px;
+}
