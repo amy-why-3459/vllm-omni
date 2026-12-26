@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
-export const names = ['西瓜', '苹果', '橙子', '草莓', '菠萝', '葡萄', '炸弹']
+import {fruitNames, targetFor} from './targets.mjs'
+export {fruitNames} from './targets.mjs'
+export const names = [...fruitNames, '炸弹']
 export const BOMB = names.length - 1
-export const fruitNames = names.slice(0, BOMB)
 export const ROUND = 60
 
 export function intersects(fruit, a, b) {
@@ -29,6 +30,13 @@ export class Round {
     this.wave = 0
   }
 
+  set target(value) {
+    this.rule = targetFor(value)
+    this._target = value
+  }
+
+  get target() { return this._target }
+
   spawn() {
     const fast = this.hand
     const lanes = this.w < this.h ? 3 : 5
@@ -53,8 +61,8 @@ export class Round {
       const choices = open.length ? open : available
       const lane = choices[Math.floor(Math.random() * choices.length)]
       chosen.add(lane)
-      const kind = i === count ? BOMB : (i === 0 && this.target >= 0 && this.wave % 2 === 0
-        ? this.target : Math.floor(Math.random() * BOMB))
+      const kind = i === count ? BOMB : (i === 0 && this.rule && this.wave % 2 === 0
+        ? this.rule.kinds[(this.wave / 2) % this.rule.kinds.length] : Math.floor(Math.random() * BOMB))
       const x = (lane + .5) / lanes
       const drift = (.5 - x) * .27 + (Math.random() - .5) * .14
       const flight = fast ? 2.5 + Math.random() * .86 : 5.6 + Math.random() * .9
@@ -86,7 +94,7 @@ export class Round {
       f.y = h + f.r - 4 * u * (1 - u) * (h * (1 - f.apex) + f.r)
       f.rotation = f.spin * (u - .4)
       f.visible = f.y < h && f.y > 0
-      if (this.mode === 'ai' && f.visible && f.kind === this.target) this.visibleTargets.add(f.id)
+      if (this.mode === 'ai' && f.visible && this.rule?.kinds.includes(f.kind)) this.visibleTargets.add(f.id)
     }
     this.fruits = this.fruits.filter(f => this.elapsed - f.start < f.flight)
     if (this.elapsed - this.last > 1.35) this.combo = 0
@@ -110,10 +118,10 @@ export class Round {
     const f = this.fruits[i]
     // Validate the current target at execution time, including late calls after a switch.
     if (this.mode === 'ai') {
-      if (!fruitNames[this.target]) return {ok:false, error:'no_target', id}
-      if (f.kind !== this.target) {
+      if (!this.rule) return {ok:false, error:'no_target', id}
+      if (!this.rule.kinds.includes(f.kind)) {
         this.rejectedTargets++
-        return {ok:false, error:'wrong_target', id, fruit:names[f.kind], target:names[this.target]}
+        return {ok:false, error:'wrong_target', id, fruit:names[f.kind], target:this.rule.label}
       }
       // A voice change and a tool call can arrive between two animation frames.
       this.visibleTargets.add(id)

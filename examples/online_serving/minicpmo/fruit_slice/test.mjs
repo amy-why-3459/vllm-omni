@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Round, ROUND, BOMB, fruitNames, intersects} from './web/engine.mjs'
+import {targetFor, taskFor} from './web/targets.mjs'
 import {parseCall, RealtimePlayer, sessionConfig, VoicePlayback} from './web/realtime.mjs'
 import {replay, voiceReplay} from './web/recording.mjs'
 
@@ -61,6 +62,75 @@ test('count a visible target once across switches, including a cut between frame
   assert(r.cut(3).ok)
   assert.equal(r.visibleTargets.size, 3)
   assert.equal(r.hits, 1)
+})
+
+test('skin color groups, unions and exclusions round-trip without matching bombs', () => {
+  const cases = [
+    ['只切红色的水果', ['苹果','草莓']],
+    ['绿色', ['西瓜']], ['黄色', ['菠萝']], ['橙色', ['橙子']], ['紫色', ['葡萄']],
+    ['红色和黄色的都切', ['苹果','草莓','菠萝']],
+    ['除了绿色的都切', ['苹果','橙子','草莓','菠萝','葡萄']],
+    ['切红色的，但是不要切草莓', ['苹果']],
+    ['苹果、红色、苹果', ['苹果','草莓']],
+  ]
+  for (const [command, expected] of cases) {
+    const rule = targetFor(command)
+    assert.deepEqual(rule.kinds.map(i => fruitNames[i]), expected, command)
+    assert.deepEqual(targetFor(taskFor(rule.label)), rule)
+    const r = new Round('ai', rule.label, () => {})
+    r.fruits = [...fruitNames, '炸弹'].map((_,kind) => ({id:kind+1,kind,visible:true}))
+    for (const f of [...r.fruits]) {
+      const result = r.cut(f.id)
+      assert.equal(result.ok, expected.includes(fruitNames[f.kind]), command)
+    }
+    assert.equal(r.hits, expected.length)
+    assert.equal(r.bombs, 0)
+    assert(r.fruits.some(f => f.kind === BOMB))
+  }
+  for (const command of ['红色和蓝色','红色不要苹果和草莓','除了炸弹都切','再加上绿色','随便','蓝色','',null])
+    assert.equal(targetFor(command), null)
+})
+
+test('color waves include both red skins and use the same rule for counts and late cuts', () => {
+  const round = new Round('ai', '红色', () => {})
+  round.step(0, 1280, 720)
+  round.step(1, 1280, 720)
+  const first = round.fruits[0]
+  assert.equal(fruitNames[first.kind], '苹果')
+  assert.equal(round.visibleTargets.size, 1)
+  round.step(.5, 1280, 720)
+  // The intervening random wave must not affect the count under test.
+  round.fruits.find(f => f !== first).kind = 2
+  round.step(1.5, 1280, 720)
+  assert(round.fruits.some(f => fruitNames[f.kind] === '草莓'))
+  round.target = '绿色'
+  assert.equal(round.cut(first.id).error, 'wrong_target')
+  assert.equal(round.score, 0)
+  round.target = '红色'
+  assert(round.cut(first.id).ok)
+  assert.equal(round.hits, 1)
+  assert.equal(round.visibleTargets.size, 1)
+})
+
+test('confirmed voice commands add, exclude and replace targets without reconnecting', () => {
+  const goals = []
+  const p = new RealtimePlayer({task:'', onTarget: label => goals.push(label)})
+  p.stream = {}
+  const set = fruit => {
+    p.voiceUntil = performance.now() + 4000
+    return p.setVoiceTarget({arguments:JSON.stringify({fruit})})
+  }
+  assert(set('红色').ok)
+  assert(set('再加上黄色').ok)
+  assert.deepEqual(targetFor(p.task).kinds, [1,3,4])
+  assert(set('不要草莓').ok)
+  assert.deepEqual(targetFor(p.task).kinds, [1,4])
+  assert.equal(set('炸弹').error, 'invalid_target')
+  assert.equal(set('除了蓝色都切').error, 'invalid_target')
+  assert.deepEqual(targetFor(p.task).kinds, [1,4])
+  assert(set('换成葡萄').ok)
+  assert.deepEqual(goals, ['红色','红色、黄色','红色、黄色不含草莓','葡萄'])
+  assert.equal(p.task, '只切葡萄')
 })
 
 test('single-use IDs, no duplicate hits and no late cuts', () => {
@@ -141,6 +211,17 @@ test('voice target changes require a microphone, recent audio and a valid fruit 
   assert.deepEqual(p.setVoiceTarget(cmd), {ok:true, target:'葡萄'})
   assert.equal(p.setVoiceTarget(cmd).error,'no_voice_command')
   assert.deepEqual(targets,['葡萄'])
+})
+
+test('an incomplete color command blocks even a valid cut for the old goal', () => {
+  const player = new RealtimePlayer({task:'只切苹果', onCall:()=>assert.fail('stale cut ran')})
+  const outputs = []
+  player.send = event => outputs.push(JSON.parse(event.item.output))
+  player.voiceUntil = performance.now() + 4000
+  player.receive({type:'response.function_call_arguments.done', name:'slice_fruit',
+    call_id:'late', arguments:'{"id":7}'})
+  assert.equal(outputs[0].error, 'awaiting_target')
+  assert.equal(player.task, '只切苹果')
 })
 
 test('speech and manual target changes keep camera, clock, call IDs and socket continuous', () => {

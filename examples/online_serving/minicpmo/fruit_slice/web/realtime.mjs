@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 // MiniCPM-o 5.5 accepts one second of mono PCM16 and one JPEG per observation.
-import {fruitNames, ROUND} from './engine.mjs'
+import {ROUND} from './engine.mjs'
+import {fruitNames, colorNames, taskFor, targetFor} from './targets.mjs'
 
 const tool = {
   type: 'function', name: 'slice_fruit',
-  description: '只切用户指定种类的水果，先核对种类，再读取果实中央的编号。没有目标时不调用。',
+  description: '按最新目标核对水果种类或果皮颜色，读取匹配水果中央的编号。没有目标时不调用。',
   parameters: {
     type: 'object', properties: { id: { type: 'integer', description: '水果中央显示的数字编号' } },
     required: ['id'],
@@ -16,7 +17,9 @@ const targetTool = {
   type: 'function', name: 'set_target',
   description: '仅在“确认口令”时调用一次，按刚刚听到的完整语音切换目标。“听口令”表示话还没说完，此时必须等待。禁止根据画面中的水果切换。',
   parameters: {
-    type: 'object', properties: {fruit: {type: 'string', enum: fruitNames}},
+    type: 'object', properties: {fruit: {type: 'string', description:
+      '填水果名（' + fruitNames.join('、') + '）或颜色（' + colorNames.join('、') + '）。'
+      + '保留组合和排除条件，例如红色和黄色、除了绿色都切、红色不要草莓、再加上绿色。'}},
     required: ['fruit'],
   },
 }
@@ -24,9 +27,9 @@ const targetTool = {
 export function sessionConfig(model, task, mic = false, speak = false) {
   return {
     model, modalities: speak ? ['text','audio'] : ['text'], temperature: 0,
-    instructions: '你正在实时玩切水果。当前任务：' + (task || '等待用户点名水果') + '。'
-      + (mic ? '用户的语音优先。画面提示“听口令”时只听不操作。出现“确认口令”时，认真听最后说的水果名，立即调用 set_target，不能照抄旧目标。' : '')
-      + '每帧以画面顶部最新的“只切”指令为准。看到目标就立刻读取它中心的数字，调用 slice_fruit 出刀。'
+    instructions: '你正在实时玩切水果。当前任务：' + (task || '等待指定水果或颜色') + '。'
+      + (mic ? '用户的语音优先。画面提示“听口令”时只听不操作。出现“确认口令”时，调用 set_target，保留用户说的颜色和种类，不要把颜色换成水果名。' : '')
+      + '每帧以画面顶部最新的“只切”指令为准。颜色只看完整果实的外皮，忽略叶片。匹配任一指定目标且未被排除时，立刻读取它中心的数字，调用 slice_fruit 出刀。'
       + '切完立刻看下一帧，连续出刀，不用等待确认。其他水果和炸弹都跳过，没有目标就等待。'
       + (speak ? '全程静默操作。仅当用户开口换目标时，简短回答“好，只切某某”。听到新指令要优先执行。禁止解说游戏。' : '只调用工具，不要说话。'),
     input_audio_format: 'pcm16', sample_rate_hz: 16000, turn_detection: null,
@@ -226,7 +229,7 @@ export class RealtimePlayer {
     let result
     if (this.paused) result = {ok:false, error:'paused'}
     else if (item.name === targetTool.name) result = this.setVoiceTarget(item)
-    else if (this.task === '' || this.awaitingFrame) result = {ok:false, error:'awaiting_target', task:this.task}
+    else if (this.task === '' || this.awaitingFrame || this.voiceUntil) result = {ok:false, error:'awaiting_target', task:this.task}
     else {
       const id = parseCall(item)
       result = id === null ? {ok:false, error:'invalid_call'} : this.onCall(id)
@@ -249,10 +252,12 @@ export class RealtimePlayer {
     if (this.speaking) return {ok:false, error:'still_speaking', message:'目标尚未更新。请听完后半句，看到“确认口令”后重新调用 set_target。'}
     let args
     try { args = JSON.parse(item.arguments) } catch { return {ok:false, error:'invalid_call'} }
-    if (!args || Object.keys(args).length !== 1 || !fruitNames.includes(args.fruit) || !this.onTarget(args.fruit))
+    if (!args || Object.keys(args).length !== 1 || typeof args.fruit !== 'string')
       return {ok:false, error:'invalid_target'}
-    this.changeTask('只切' + args.fruit)
-    return {ok:true, target:args.fruit}
+    const rule = targetFor(args.fruit, targetFor(this.task))
+    if (!rule || !this.onTarget(rule.label)) return {ok:false, error:'invalid_target'}
+    this.changeTask(taskFor(rule.label))
+    return {ok:true, target:rule.label}
   }
 
   pause(value) {
