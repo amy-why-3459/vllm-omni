@@ -52,7 +52,10 @@ def test_default_pipeline(monkeypatch, mode):
     assert all(stage.session_mode == mode for stage in stages)
     assert stages[0].yaml_engine_args["max_num_seqs"] == (64 if mode == "turn" else 8)
     assert deploy.stages[2].num_replicas == (2 if mode == "turn" else 1)
-    assert stages[0].yaml_engine_args["quantization_config"]["moe"] == "fp8_per_block"
+    assert stages[0].yaml_engine_args["dtype"] == "bfloat16"
+    assert stages[0].yaml_engine_args["enable_flashinfer_autotune"] is True
+    assert stages[0].yaml_engine_args.get("quantization") is None
+    assert "moe" not in (stages[0].yaml_engine_args.get("quantization_config") or {})
     graphs = stages[0].yaml_engine_args["compilation_config"]
     if mode == "turn":
         assert graphs["cudagraph_mode"] == "FULL_AND_PIECEWISE"
@@ -68,6 +71,7 @@ def test_default_pipeline(monkeypatch, mode):
     else:
         assert graphs["cudagraph_mode"] == "FULL_DECODE_ONLY"
         assert deploy.duplex_session.max_sessions == 8
+        assert stages[2].yaml_engine_args["additional_config"]["tts_flow_steps"] == 3
         assert stages[0].yaml_engine_args["additional_config"]["minicpmo_duplex_prefill_graphs"]
 
 
@@ -560,8 +564,27 @@ def test_packed_camera_pixels_match_bicubic_reference(mode):
     assert torch.equal(pixels, reference.reshape(3, 14, -1))
 
 
-@pytest.mark.parametrize("scale", [1, 2])
-def test_byte_camera_upload_matches_pillow(monkeypatch, scale):
+@pytest.mark.parametrize(
+    ("width", "height", "target_width", "target_height"),
+    [(640, 360, 616, 336), (960, 540, 616, 336), (31, 37, 47, 48), (111, 79, 56, 79), (77, 1, 63, 3)],
+)
+def test_integer_camera_resize_matches_pillow(width, height, target_width, target_height):
+    import numpy as np
+    from PIL import Image
+
+    from vllm_omni.model_executor.models.minicpmo_5_5.duplex.vision import resize_rgb
+
+    data = np.random.default_rng(22).integers(0, 256, size=(height, width, 3), dtype=np.uint8)
+    expected = Image.fromarray(data).resize((target_width, target_height), Image.Resampling.BICUBIC)
+    actual = resize_rgb(torch.from_numpy(data), target_height, target_width)
+    np.testing.assert_array_equal(actual.numpy(), np.asarray(expected))
+
+
+@pytest.mark.parametrize(
+    ("height", "width", "decoded", "device_resize"),
+    [(359, 639, (639, 359), True), (719, 1279, (640, 360), True), (345, 615, (615, 345), False)],
+)
+def test_byte_camera_upload_matches_pillow(monkeypatch, height, width, decoded, device_resize):
     from io import BytesIO
 
     import numpy as np
@@ -570,7 +593,7 @@ def test_byte_camera_upload_matches_pillow(monkeypatch, scale):
     from vllm_omni.model_executor.models.minicpmo_4_5.duplex.stage0 import MiniCPMO45Stage0DuplexRuntime
     from vllm_omni.model_executor.models.minicpmo_5_5.duplex.stage0 import MiniCPMO55Stage0DuplexRuntime
 
-    shape = (360 * scale - 1, 640 * scale - 1, 3)
+    shape = (height, width, 3)
     data = np.random.default_rng(5).integers(0, 256, size=shape, dtype=np.uint8)
     buffer = BytesIO()
     Image.fromarray(data).save(buffer, format="JPEG")
@@ -578,7 +601,7 @@ def test_byte_camera_upload_matches_pillow(monkeypatch, scale):
     rows, cols = frame_grid(*image.size)
     size = (cols * 14, rows * 14)
     image.draft("RGB", size)
-    assert image.size == ((640, 360) if scale == 2 else (639, 359))
+    assert image.size == decoded
     expected = np.asarray(image.convert("RGB").resize(size, Image.Resampling.BICUBIC))
 
     # Exercise the worker's staging and normalization with a CPU destination.
@@ -596,6 +619,7 @@ def test_byte_camera_upload_matches_pillow(monkeypatch, scale):
         frames = worker._preprocess_frames([Image.open(BytesIO(buffer.getvalue()))])
     monkeypatch.setattr(MiniCPMO45Stage0DuplexRuntime, "_encode_processed_vision_batch", lambda self, items: items)
     encoded = worker._encode_processed_vision_batch(frames)
+    assert ("camera_grid" in frames[0]) == device_resize
     assert frames[0]["pixel_values"][0][0].dtype == torch.uint8
     assert encoded[0]["tgt_sizes"][0].tolist() == [[rows, cols]]
     pixels = encoded[0]["pixel_values"][0][0]

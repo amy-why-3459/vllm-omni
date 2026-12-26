@@ -17,7 +17,7 @@ from vllm_omni.model_executor.models.minicpmo_4_5.duplex.stage0 import MiniCPMO4
 from .config import OPTIONS_KEY, DuplexOptions
 from .plugin import vision_slots
 from .tools import CONTEXT
-from .vision import normalize_pixels, prepare_frame
+from .vision import normalize_pixels, prepare_frame, resize_rgb
 
 
 @dataclass(frozen=True)
@@ -184,7 +184,11 @@ class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
         # A 5.5 frame is one unsliced grid. Preserve the CPU size metadata
         # for shape selection and leave the prefetched frame intact.
         pixels = frame["pixel_values"][0][0].to(self.device, non_blocking=True)
-        return {**frame, "pixel_values": [[self._camera_lut[pixels.int()]]]}
+        if "camera_grid" in frame:
+            rows, cols = frame["camera_grid"]
+            image = resize_rgb(pixels, rows * 14, cols * 14)
+            pixels = image.view(rows, 14, cols, 14, 3).permute(4, 1, 0, 2, 3).reshape(3, 14, -1)
+        return {"tgt_sizes": frame["tgt_sizes"], "pixel_values": [[self._camera_lut[pixels.int()]]]}
 
     def _encode_processed_vision_batch(self, processed):
         if self._pinned_camera_bytes:

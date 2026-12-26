@@ -7,11 +7,34 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from vllm_omni.model_executor.models.minicpmo_5_5.causal_graphs import _istft
+from vllm_omni.model_executor.models.minicpmo_5_5.causal_graphs import _istft, _prepare_hift
 from vllm_omni.model_executor.models.minicpmo_5_5.duplex.vision import encode_uniform_frames
 from vllm_omni.model_executor.models.minicpmo_5_5.graphs import UnitGraphs, _Replay
 
 pytestmark = [pytest.mark.core_model, pytest.mark.cpu]
+
+
+@pytest.mark.parametrize("fp16", [False, True])
+def test_causal_hift_materializes_filters_before_cast(fp16):
+    hift = torch.nn.Module()
+    hift.conv_pre = torch.nn.utils.parametrizations.weight_norm(torch.nn.Conv1d(4, 4, 3))
+    hift.conv_post = torch.nn.Conv1d(4, 2, 3)
+    hift.ups = torch.nn.ModuleList([torch.nn.ConvTranspose1d(4, 4, 3)])
+    hift.source_downs = torch.nn.ModuleList()
+    hift.source_resblocks = torch.nn.ModuleList()
+    hift.resblocks = torch.nn.ModuleList()
+    hift.f0_predictor = torch.nn.utils.parametrizations.weight_norm(torch.nn.Conv1d(4, 1, 3)).double()
+    hift.eval()
+    with torch.inference_mode():
+        original = hift.conv_pre.weight.clone()
+        pitch = hift.f0_predictor.weight.clone()
+        prepared = _prepare_hift(hift, hift_fp16=fp16)
+    assert not torch.nn.utils.parametrize.is_parametrized(prepared.conv_pre, "weight")
+    dtype = torch.half if fp16 else torch.float32
+    assert prepared.ups[0].weight.dtype == prepared.conv_post.bias.dtype == dtype
+    torch.testing.assert_close(prepared.conv_pre.weight, original.to(dtype), atol=0, rtol=0)
+    torch.testing.assert_close(prepared.f0_predictor.weight, pitch, atol=0, rtol=0)
+    torch.testing.assert_close(hift.conv_pre.weight, original, atol=0, rtol=0)
 
 
 @pytest.mark.parametrize("frames", [13, 121, 6001])

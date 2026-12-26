@@ -2,9 +2,14 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 """Two-way turn decisions and within-unit text sampling."""
 
+import math
 from dataclasses import dataclass
+from functools import lru_cache
 
+import numpy as np
 import torch
+
+from vllm_omni.utils.device_copy import index_to_device
 
 from .config import DuplexOptions
 
@@ -31,13 +36,19 @@ _CONTROL_TOKENS = (
 )
 
 
+@lru_cache(maxsize=16)
+def _control_index(ids: tuple[int, ...], device: torch.device) -> torch.Tensor:
+    """Cache only immutable tokenizer masks, never session token histories."""
+    return index_to_device(ids, device)
+
+
 def _penalize(logits: torch.Tensor, history: list[int], options: DuplexOptions) -> None:
     if not history or not options.repetition_window_size or options.repetition_penalty == 1:
         return
-    ids = sorted(set(history[-options.repetition_window_size :]))
-    values = logits[ids]
+    ids = index_to_device(sorted(set(history[-options.repetition_window_size :])), logits.device)
+    values = logits.index_select(0, ids)
     factor = options.repetition_penalty
-    logits[ids] = torch.where(values > 0, values / factor, values * factor)
+    logits.index_copy_(0, ids, torch.where(values > 0, values / factor, values * factor))
 
 
 def _draw(logits: torch.Tensor, options: DuplexOptions, generator: torch.Generator | None) -> int:
@@ -50,7 +61,10 @@ def _draw(logits: torch.Tensor, options: DuplexOptions, generator: torch.Generat
     if options.top_p < 1:
         sorted_values, indices = values.sort(descending=True)
         remove = sorted_values.softmax(-1).cumsum(-1) > options.top_p
-        values[indices[1:][remove[:-1]]] = -torch.inf
+        # Boolean indexing materializes a variable-length index on CUDA
+        # and stalls the worker. Keep the original order for multinomial.
+        sorted_values[1:].masked_fill_(remove[:-1], -torch.inf)
+        values.scatter_(0, indices, sorted_values)
     return int(torch.multinomial(values.softmax(-1), 1, generator=generator))
 
 
@@ -93,14 +107,21 @@ class UnitSampler:
         generator: torch.Generator | None,
     ) -> int:
         actions = (self.listen, self.speak)
-        pair = logits[[*actions]].float()
+        # Avoid uploading a two-element index tensor for each audio unit.
+        pair = torch.stack((logits[self.listen], logits[self.speak])).float()
+        if options.ls_decision_mode == "binary":
+            # NaN, +inf or two -inf logits give a nonfinite probability.
+            # Validate it on the same host read as the decision.
+            probability = pair.softmax(-1)[1].item()
+            threshold = options.ls_speak_threshold
+            if options.sampling_dtype == "float32":
+                # Match the original tensor comparison's scalar rounding.
+                threshold = float(np.float32(threshold))
+            if not math.isfinite(probability):
+                raise FloatingPointError("Invalid listen/speak logits")
+            return self.speak if probability > threshold else self.listen
         if not torch.isfinite(pair.max()):
             raise FloatingPointError("Invalid listen/speak logits")
-        if options.ls_decision_mode == "binary":
-            p_speak = pair.softmax(-1)[1]
-            if options.sampling_dtype == "model":
-                p_speak = p_speak.item()
-            return self.speak if p_speak > options.ls_speak_threshold else self.listen
         _penalize(pair, history, options)
         action = int(pair.argmax()) if options.top_k == 1 else _draw(pair, options, generator)
         history.append(action)
@@ -119,7 +140,7 @@ class UnitSampler:
         if options.length_penalty != 1:
             eos = values[self.turn_eos]
             values[self.turn_eos] = torch.where(eos > 0, eos / options.length_penalty, eos * options.length_penalty)
-        values[[self.listen, self.speak, *slot_ids]] = -torch.inf
+        values.index_fill_(0, _control_index((self.listen, self.speak, *slot_ids), values.device), -torch.inf)
         pre = (
             values.argmax()
             if not options.temperature
@@ -127,6 +148,6 @@ class UnitSampler:
         )
         if int(pre) == self.chunk_eos:
             return self.chunk_eos
-        values[[self.chunk_eos, *self.forbidden]] = -torch.inf
+        values.index_fill_(0, _control_index((self.chunk_eos, *self.forbidden), values.device), -torch.inf)
         _penalize(values, history, options)
         return _draw(values, options, generator)

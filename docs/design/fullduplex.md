@@ -2869,27 +2869,32 @@ Code2Wav. Use devices with enough memory for the unsharded Thinker.
 Sliding-window eviction would require replaying the Canvas and recurrent
 state. The Talker uses 1D rotary positions.
 
-Both modes require native block FP8 support. The deployment quantizes
-the Thinker's routed experts at load time. For a BF16 comparison on two
-GPUs use `minicpmo_5_5_audio_fast.yaml`.
+Both modes load the Thinker and its routed experts in BF16. Allow
+enough memory on device 0 for the full weights, KV cache and CUDA graphs.
+The Thinker enables FlashInfer autotuning on supported GPUs. The first
+startup can take longer while FlashInfer builds and tunes its kernels.
 The default configuration also overlaps the encoders and prepares camera frames
 on the CPU as soon as they arrive. Early preprocessing is limited to TP1.
 The streaming audio encoder uses pinned host transfers. The incremental
 filterbank reuses unchanged STFT frames after a bitwise self-check against
 the checkpoint processor. If that check fails, it recomputes the window.
 For a new accelerator, check the selected MoE kernel and compare response
-accuracy and busy RTF with the BF16 profile on the same sessions.
+accuracy and busy RTF on the same sessions.
 
 For live camera input, the default duplex mode keeps the 448² target
 area and all input frames. Scaled JPEG decoding can change pixel values.
-The camera thread runs the checkpoint's Pillow bicubic resize and packs
-the resulting bytes directly into pinned host memory in patch order.
-The GPU worker uploads one byte per channel. A 256-entry lookup
-table preserves the CPU processor's FP32 normalization values before
+The camera thread stages decoded RGB bytes in pinned host memory. For
+bounded frame sizes, the GPU worker applies separable bicubic filters
+with Pillow's per-axis byte rounding and packs the result in patch order.
+Larger frames and shapes where Pillow may resize vertically first use the
+CPU resampler. A 256-entry lookup table preserves the CPU processor's
+FP32 normalization values before
 the cast to the vision tower's dtype. The worker can start
 encoding audio while a background thread decodes a camera frame. HiFT uses mixed
 precision for waveform decoding, while the pitch predictor retains its
-native precision. The causal Flow solver runs three steps.
+native precision. Before graph capture, the worker folds weight normalization
+into the fixed convolution filters and casts the waveform decoder's filters
+once. The causal Flow solver runs three steps.
 The Thinker admits one new prefill per scheduling step to limit the cost
 of uncommon batch layouts. This leaves eight sessions active and allows
 their decode steps to run together. Each worker caches one reference

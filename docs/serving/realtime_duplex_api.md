@@ -548,7 +548,7 @@ confirmed fix for recognition errors or post-commit drain timeouts.
 Use a vLLM build that provides `vllm.model_executor.models.minicpmo5_5.MiniCPMO5_5`.
 Set `MODEL_PATH` to a checkpoint with
 `text_model_type="qwen3_5_moe_text"`. The default deployment uses two
-large-memory CUDA GPUs with native block FP8 support. In duplex mode the
+large-memory CUDA GPUs with BF16 support. In duplex mode the
 Thinker runs on GPU 0 and the Talker and causal vocoder share GPU 1.
 It accepts up to eight simultaneous sessions.
 

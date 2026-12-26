@@ -26,7 +26,7 @@ stages:
 # Share stage settings while keeping the two vocoder protocols separate.
 thinker_defaults: &thinker
   stage_id: 0
-  enable_flashinfer_autotune: false
+  enable_flashinfer_autotune: true
   max_num_batched_tokens: 8192
   enforce_eager: false
   async_scheduling: false
@@ -40,9 +40,6 @@ thinker_defaults: &thinker
     image: 1
     audio: 1
   renderer_num_workers: 1
-  quantization: online
-  quantization_config:
-    moe: fp8_per_block
 
 talker_defaults: &talker
   stage_id: 1

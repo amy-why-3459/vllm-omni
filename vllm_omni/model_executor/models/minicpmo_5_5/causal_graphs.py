@@ -2,10 +2,11 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 """CUDA replay for the native Step-Audio2 causal Flow and HiFT."""
 
-from copy import copy
+from copy import copy, deepcopy
 
 import torch
 import torch.nn.functional as F
+from torch.nn.utils import parametrize
 
 from ..minicpmo_4_5.code2wav.token2wav import _timestep_frequencies, _undecorate_dynamo
 from .graphs import UnitGraphs
@@ -49,12 +50,41 @@ class _Flow:
         return mel, dict(zip(names, history, strict=True))
 
 
+def _prepare_hift(hift, *, hift_fp16: bool):
+    """Materialize the frozen waveform filters once, before graph capture."""
+    # Parametrizations install a property on the layer's dynamic class.
+    # Remove it before copying so both models keep a valid weight.
+    for layer in hift.modules():
+        if isinstance(layer, (torch.nn.Conv1d, torch.nn.ConvTranspose1d)) and parametrize.is_parametrized(
+            layer, "weight"
+        ):
+            parametrize.remove_parametrizations(layer, "weight", leave_parametrized=True)
+    if not hift_fp16:
+        return copy(hift)
+
+    # Cache the same casts as autocast on the graph decoder only. Leave
+    # the original decoder, F0 predictor and oscillator at native precision.
+    model = deepcopy(hift)
+    for block in (
+        model.conv_pre,
+        model.ups,
+        model.source_downs,
+        model.source_resblocks,
+        model.resblocks,
+        model.conv_post,
+    ):
+        for layer in block.modules():
+            if isinstance(layer, (torch.nn.Conv1d, torch.nn.ConvTranspose1d)):
+                layer.half()
+    return model
+
+
 def enable_causal_graphs(decoder, *, hift_fp16: bool = False) -> None:
     """Keep setup, history trimming, pitch/phase, silence gating and final flush in the native implementation."""
     # StepAudio2 traces its eager encoder again on new chunk/cache shapes.
     # CUDA graph replay already caches the work for each exact shape.
     _undecorate_dynamo(decoder.flow.encoder, "forward_chunk")
-    model = copy(decoder.hift)
+    model = _prepare_hift(decoder.hift, hift_fp16=hift_fp16)
     hop = model.istft_params["hop_len"]
     if (model.istft_params["n_fft"], hop) != (16, 4):
         raise ValueError("Expected MiniCPM-o 5.5 causal HiFT's 16-point transform and 4-sample hop")
