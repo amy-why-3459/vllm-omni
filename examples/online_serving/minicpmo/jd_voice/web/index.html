@@ -45,6 +45,14 @@
             <svg><use href="#microphone" /></svg><span id="micText">开启语音</span>
             <span class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span>
           </button>
+          <div id="inputLevel" hidden>
+            <span id="device">麦克风</span>
+            <progress id="level" aria-label="麦克风输入音量" max="1" value="0"></progress>
+          </div>
+          <div id="blocked" hidden>
+            <p>浏览器拦截了京东窗口。点击一次即可继续，后续指令会复用该窗口。</p>
+            <button id="retry">点击继续</button>
+          </div>
           <div class="hint">试着说，也可以直接点击</div>
           <div class="commands">
             <button data-command="打开京东">
@@ -73,7 +81,6 @@
           </form>
           <div class="notice" aria-live="polite">
             <div id="status">请允许弹出京东窗口。如需登录或验证，请在京东窗口中手动完成。</div>
-            <button hidden id="retry">重新打开京东窗口 ↗</button>
           </div>
         </section>
         <p class="privacy">

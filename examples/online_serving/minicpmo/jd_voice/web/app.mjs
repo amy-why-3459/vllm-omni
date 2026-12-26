@@ -16,7 +16,7 @@ let items = catalog,
   query = '羽绒服',
   source = '京东公开榜单选款'
 let shop,
-  lastURL,
+  pendingPage,
   waitingForSync = false,
   detail = null
 let mic = null,
@@ -28,44 +28,36 @@ function notify(text, error = false) {
   $('status').textContent = text
   $('status').dataset.error = error
 }
-function reserve() {
-  if (shop && !shop.closed) return true
-  const width = Math.max(500, Math.min(1100, Math.floor(screen.availWidth * 0.68)))
-  shop = window.open(
-    './standby.html',
-    '_blank',
-    'popup,width=' +
-      width +
-      ',height=' +
-      Math.min(screen.availHeight, 900) +
-      ',left=' +
-      Math.max(0, screen.availWidth - width) +
-      ',top=24',
-  )
-  return !!shop
-}
-function navigate(url) {
-  lastURL = url
+// Request the microphone on the visible page. Only open a window once
+// a valid command has produced a concrete JD destination.
+function navigate(page) {
   try {
-    if ((!shop || shop.closed) && !(navigator.userActivation.isActive && reserve())) return false
-    shop.location.replace(url)
-    shop.focus()
-    $('retry').hidden = true
-    return true
+    if (shop && !shop.closed) {
+      shop.location.replace(page.url)
+      shop.focus()
+    } else {
+      const width = Math.max(500, Math.min(1100, Math.floor(screen.availWidth * 0.68)))
+      const height = Math.min(screen.availHeight, 900)
+      const left = Math.max(0, screen.availWidth - width)
+      shop = window.open(page.url, '_blank', `popup,width=${width},height=${height},left=${left},top=24`)
+    }
   } catch {
     shop = null
-    return false
   }
-}
-function showBlocked() {
-  notify('京东窗口已关闭或被浏览器拦截。请允许弹窗，点击下方按钮继续。', true)
-  $('retry').hidden = false
+  if (!shop || shop.closed) {
+    // Browsers may require a fresh click after asynchronous voice recognition.
+    pendingPage = page
+    $('retry').textContent = '点击继续 · ' + page.label + ' ↗'
+    $('blocked').hidden = false
+    notify('已识别“' + page.label + '”。浏览器拦截了新窗口，请点击上方按钮继续。', true)
+    return
+  }
+  pendingPage = null
+  $('blocked').hidden = true
+  notify(page.message + '。' + (page.action === 'search' ? '请按导购页的编号选款。' : ''))
 }
 $('retry').onclick = () => {
-  if (!reserve()) return showBlocked()
-  if (lastURL && !navigate(lastURL)) return showBlocked()
-  $('retry').hidden = true
-  notify('已请求打开新窗口，请在京东完成验证。')
+  if (pendingPage) navigate(pendingPage)
 }
 
 function photo(item, index) {
@@ -138,12 +130,11 @@ function run(command) {
     source = '京东公开榜单选款'
   }
   render()
-  if (next.url && !navigate(next.url)) return showBlocked()
-  notify(next.message + '。' + (next.action === 'search' ? '当前编号按本页榜单选款排列。' : ''))
-  if (next.action === 'back') {
-    $('retry').hidden = true
-    window.focus()
-  }
+  if (next.url) return navigate(next)
+  pendingPage = null
+  $('blocked').hidden = true
+  notify(next.message + '。')
+  window.focus()
 }
 
 // The optional extension sends public product fields from this popup only.
@@ -175,11 +166,13 @@ $('sync').onclick = () => $('help').showModal()
 function setState(state) {
   const [headline, intro] = {
     idle: ['想看哪一件？', '开启麦克风，说出你的购物指令。'],
-    starting: ['正在连接麦克风', '请在浏览器中允许使用麦克风。'],
+    starting: ['请允许使用麦克风', '请在浏览器的权限提示中点击“允许”。'],
     listening: ['我在听，请说', '一次说一条指令，说完稍作停顿。'],
     speaking: ['正在听…', '说完后停顿，助手会自动识别。'],
     processing: ['正在识别…', '请等识别完成后再说下一句。'],
   }[state]
+  $('inputLevel').hidden = state === 'idle' || state === 'starting'
+  if (state !== 'speaking') $('level').value = 0
   $('headline').textContent = headline
   $('intro').textContent = intro
   $('mic').dataset.state = state
@@ -226,17 +219,26 @@ $('mic').onclick = async () => {
       notify('麦克风已断开，请重新开启。', true)
     }
   }))
-  setState('starting')
-  if (!reserve()) showBlocked()
-  else {
-    window.focus()
-    notify('京东将在新窗口打开。说“打开京东”开始，随时可以停止语音。')
+  let heardVoice = false
+  input.onLevel = (rms) => {
+    if (mic !== input) return
+    $('level').value = Math.min(1, Math.sqrt(rms / 4500))
+    if (input.gate.active) heardVoice = true
   }
+  setState('starting')
+  notify('如果没有看到授权提示，请在地址栏的站点设置中允许麦克风。')
   try {
     await input.start()
+    if (mic !== input) return
+    $('device').textContent = input.stream.getAudioTracks()[0].label || '麦克风'
+    setTimeout(() => {
+      if (mic === input && !heardVoice) $('intro').textContent = '尚未检测到语音，请检查麦克风选择和静音开关。'
+    }, 8000)
+    notify('麦克风已连接。请说“打开京东”或“搜索羽绒服”，说完停顿半秒。')
   } catch (e) {
     if (mic !== input) return
     stop()
+    $('headline').textContent = e.name === 'NotAllowedError' ? '请允许麦克风权限' : '无法连接麦克风'
     notify(
       e.name === 'NotAllowedError'
         ? '没有麦克风权限。请在地址栏的站点设置中允许麦克风。'

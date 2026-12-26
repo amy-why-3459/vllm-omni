@@ -14,6 +14,7 @@ export class SpeechGate {
   }
   push(block) {
     const rms = Math.sqrt(block.reduce((s, x) => s + x * x, 0) / block.length)
+    this.rms = rms
     const voice = rms > Math.max(190, this.noise * 3)
     if (!this.active && !voice) this.noise = 0.94 * this.noise + 0.06 * rms
     this.blocks.push(block)
@@ -59,6 +60,7 @@ export class Microphone {
       if (this.closed || this.pending) return
       const before = this.gate.active
       const pcm = this.gate.push(data)
+      this.onLevel?.(this.gate.rms)
       if (!before && this.gate.active) this.onState('speaking')
       if (!pcm) return
       this.pending = true

@@ -167,8 +167,7 @@ footer,
 .hint,
 .notice,
 dialog p,
-li,
-.standby p {
+li {
   font-size: 14px;
   color: var(--muted);
   line-height: 1.65;
@@ -288,12 +287,46 @@ li,
   overflow-wrap: anywhere;
 }
 #status[data-error='true'],
-#retry,
 a {
   color: #bc2630;
 }
+#inputLevel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -12px 0 20px;
+  color: var(--muted);
+  font-size: 12px;
+}
+#device {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#level {
+  width: 38%;
+  height: 10px;
+  accent-color: #197755;
+}
+#blocked {
+  margin: 0 0 20px;
+  border-radius: 12px;
+  background: #fff3eb;
+  font-size: 14px;
+  color: #793c16;
+  padding: 13px;
+  line-height: 1.6;
+}
 #retry {
-  margin-top: 8px;
+  display: block;
+  width: 100%;
+  border-radius: 9px;
+  background: var(--red);
+  color: white;
+  margin-top: 9px;
+  padding: 10px;
   font-weight: 650;
 }
 .privacy {
@@ -460,8 +493,7 @@ dialog {
 dialog::backdrop {
   background: #17171f77;
 }
-dialog p,
-.standby p {
+dialog p {
   margin: 16px 0;
 }
 ol {
@@ -472,14 +504,6 @@ li {
 }
 dialog button {
   margin-left: auto;
-}
-.standby {
-  display: grid;
-  place-items: center;
-  min-height: 90vh;
-}
-.standby section {
-  width: min(400px, 88%);
 }
 @media (max-width: 1050px) {
   #grid {
