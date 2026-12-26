@@ -5,10 +5,11 @@ local `vllm-omni serve` deployment.
 
 Current integrations:
 
+- [Full-Duplex-Bench v3](fdb_v3/README.md) evaluates voice tool use through the duplex Realtime API.
 - `text_to_image/`: GEBench generation + local judge scoring flow.
 - `image_to_image/`: GEdit-Bench generation + local VIEScore-style scoring flow.
 
-Design notes:
+Design notes for image benchmarks:
 
 - Generation is executed through the OpenAI-compatible endpoints exposed by
   `vllm-omni serve`.
