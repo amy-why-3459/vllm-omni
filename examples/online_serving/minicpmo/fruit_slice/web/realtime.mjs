@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 // MiniCPM-o 5.5 accepts one second of mono PCM16 and one JPEG per observation.
-import {fruitNames} from './engine.mjs'
+import {fruitNames, ROUND} from './engine.mjs'
 
 const tool = {
   type: 'function', name: 'slice_fruit',
@@ -14,27 +14,27 @@ const tool = {
 
 const targetTool = {
   type: 'function', name: 'set_target',
-  description: '仅当听到用户用语音点名一种水果时调用，切换此后唯一允许切的水果。禁止根据画面切换。',
+  description: '仅在“确认口令”时调用一次，按刚刚听到的完整语音切换目标。“听口令”表示话还没说完，此时必须等待。禁止根据画面中的水果切换。',
   parameters: {
     type: 'object', properties: {fruit: {type: 'string', enum: fruitNames}},
     required: ['fruit'],
   },
 }
 
-export function sessionConfig(model, task, listening = false) {
+export function sessionConfig(model, task, mic = false, speak = false) {
   return {
-    model, modalities: ['text'], temperature: 0,
-    instructions: listening
-      ? '听清用户的语音指令。用户要切哪一种水果？只调用 set_target，传入用户说的水果名。没有听清不要猜，不要说话。'
-      : '你在实时玩切水果。当前任务：' + task + '。'
-      + '已指定目标后无需等待用户说话。每一帧先辨认水果种类，只看目标水果中央的数字，立刻用 slice_fruit 切它。'
-      + '多个目标时一帧切一个。其他水果和炸弹全部跳过。看不到目标就安静等待，不猜编号，不重复调用。'
-      + '工具返回 wrong_target 表示选错了，保持原目标并重新观察。不要解说。',
+    model, modalities: speak ? ['text','audio'] : ['text'], temperature: 0,
+    instructions: '你正在实时玩切水果。当前任务：' + (task || '等待用户点名水果') + '。'
+      + (mic ? '用户的语音优先。画面提示“听口令”时只听不操作。出现“确认口令”时，认真听最后说的水果名，立即调用 set_target，不能照抄旧目标。' : '')
+      + '每帧以画面顶部最新的“只切”指令为准。看到目标就立刻读取它中心的数字，调用 slice_fruit 出刀。'
+      + '切完立刻看下一帧，连续出刀，不用等待确认。其他水果和炸弹都跳过，没有目标就等待。'
+      + (speak ? '全程静默操作。仅当用户开口换目标时，简短回答“好，只切某某”。听到新指令要优先执行。禁止解说游戏。' : '只调用工具，不要说话。'),
     input_audio_format: 'pcm16', sample_rate_hz: 16000, turn_detection: null,
     overlap_policy: 'listen_only', playback_commit_policy: 'ack_only',
     audio: {input: {sample_rate_hz: 16000}},
-    tools: listening ? [targetTool] : [tool], extra_body: {
-      auto_response: true, force_listen_count: 0, unit_receipts: true,
+    tools: mic ? [tool, targetTool] : [tool], extra_body: {
+      auto_response: true, force_listen_count: ROUND, unit_receipts: true,
+      ls_speak_threshold: speak ? .3 : 1,
       slot_protocol: true, sliding_window_mode: 'off', listening_budget: 64, speaking_budget: 48,
     },
   }
@@ -56,14 +56,62 @@ function pcm64(pcm) {
   return btoa(binary)
 }
 
+function hasVoice(pcm) {
+  return pcm.reduce((sum, sample) => sum + sample * sample, 0) / pcm.length > 180 ** 2
+}
+
+// Keep successive PCM chunks contiguous and acknowledge only completed playback.
+export class VoicePlayback {
+  constructor(context) {
+    this.context = context
+    this.next = 0
+    this.sources = new Set()
+    this.duration = new Map()
+  }
+
+  push(event, acknowledge) {
+    const {response_id, item_id, sample_rate_hz: rate = 24000} = event
+    const bytes = Uint8Array.from(atob(event.delta), c => c.charCodeAt(0))
+    if (!bytes.length || bytes.length % 2 || (event.format && event.format !== 'pcm16')) return
+    const samples = new DataView(bytes.buffer)
+    const buffer = this.context.createBuffer(1, bytes.length/2, rate)
+    const output = buffer.getChannelData(0)
+    for (let i = 0; i < output.length; i++) output[i] = samples.getInt16(i*2,true) / 32768
+    const source = this.context.createBufferSource()
+    source.buffer = buffer
+    source.connect(this.context.destination)
+    const start = Math.max(this.next, this.context.currentTime)
+    this.next = start + buffer.duration
+    const total = (this.duration.get(response_id) || 0) + buffer.duration
+    this.duration.set(response_id, total)
+    const played_ms = Math.round(total * 1000)
+    this.sources.add(source)
+    source.onended = () => {
+      if (!this.sources.delete(source)) return
+      source.disconnect()
+      acknowledge({type:'playback.ack', response_id, item_id, played_ms, committed_ms:played_ms})
+    }
+    source.start(start)
+  }
+
+  clear() {
+    for (const source of this.sources) {
+      source.onended = null
+      source.stop()
+      source.disconnect()
+    }
+    this.sources.clear()
+    this.next = 0
+  }
+}
+
 export class RealtimePlayer {
-  constructor({endpoint, model, task, snapshot, onReady, onCall, onTarget, onText, onError, onListening}) {
-    Object.assign(this, {endpoint, model, task, snapshot, onReady, onCall, onTarget, onText, onError, onListening})
+  constructor({endpoint, model, task, snapshot, onReady, onCall, onTarget, onText, onError, onListening, playback}) {
+    Object.assign(this, {endpoint, model, task, snapshot, onReady, onCall, onTarget, onText, onError, onListening, playback})
     this.seen = new Set()
     this.audio = []
     this.seq = 0
     this.voiceUntil = 0
-    this.listening = task === ''
     this.closed = false
   }
 
@@ -78,7 +126,7 @@ export class RealtimePlayer {
       url.searchParams.set('autostart', '0')
       const socket = this.socket = new WebSocket(url)
       this.timeout = setTimeout(() => this.fail('连接超时，请确认模型服务已就绪'), 18000)
-      socket.onopen = () => this.send({type: 'session.update', session: sessionConfig(this.model, this.task, this.listening)})
+      socket.onopen = () => this.send({type: 'session.update', session: sessionConfig(this.model, this.task, mic, !!this.playback)})
       socket.onmessage = e => {
         try { this.receive(JSON.parse(e.data)) }
         catch (error) { this.fail('处理模型消息失败：' + error.message) }
@@ -90,21 +138,14 @@ export class RealtimePlayer {
     }
   }
 
-  changeTask(task, firstAudio = null) {
-    // The duplex protocol fixes instructions at session creation. Keep the
-    // current game and microphone, but discard any replies from the old goal.
+  changeTask(task) {
+    // The target is visible in the next frame. Instructions and tools are
+    // immutable within a MiniCPM-o 5.5 session.
     if (this.closed) return
-    this.disconnect()
-    this.ready = false
-    this.seen.clear()
-    this.seq = this.voiceUntil = 0
-    this.audio = []
     this.task = task
-    this.listening = !task || !!firstAudio
-    this.firstAudio = firstAudio
-    if (!firstAudio) this.preRoll = null
-    if (firstAudio) this.onListening?.(true)
-    this.connect(!!this.stream)
+    this.voiceUntil = 0
+    this.audio = []
+    this.awaitingFrame = true
   }
 
   async openMic() {
@@ -118,7 +159,7 @@ export class RealtimePlayer {
     if (this.closed) return
     const node = this.node = new AudioWorkletNode(context, 'mono-pcm')
     node.port.onmessage = ({data}) => {
-      if (this.closed || this.paused || !this.started) return
+      if (this.closed || this.paused || !this.ready) return
       this.audio.push(data)
       if (this.audio.length > 12) this.audio.shift()
     }
@@ -135,25 +176,28 @@ export class RealtimePlayer {
     const pcm = new Int16Array(16000)
     const count = Math.min(10, this.audio.length)
     for (let i = 0; i < count; i++) pcm.set(this.audio.shift(), (10 - count + i) * 1600)
-    // Give speech its own clean context. A previous fruit name or a visible
-    // distractor must not be mistaken for the new spoken instruction.
-    if (count && pcm.reduce((sum, sample) => sum + sample * sample, 0) / pcm.length > 180 ** 2) {
-      if (!this.listening) return this.changeTask(this.task, pcm)
+    // Recent microphone activity authorizes a voice change. It never switches
+    // off the camera or starts a second session.
+    if (count && hasVoice(pcm)) {
+      if (!this.voiceUntil) this.onListening?.(true)
       this.voiceUntil = performance.now() + 4000
-    }
-    if (this.stream && !this.listening) this.preRoll = pcm
-    if (this.listening && this.task && this.seq >= 5 && performance.now() >= this.voiceUntil) {
+    } else if (this.voiceUntil && performance.now() >= this.voiceUntil) {
+      this.voiceUntil = 0
       this.onListening?.(false)
-      return this.changeTask(this.task)
     }
-    this.sendFrame(pcm)
-  }
-
-  sendFrame(pcm) {
+    // Never commit a guess made halfway through a fruit name. Wait until
+    // the model has also received the end of the spoken command.
+    this.speaking = this.voiceUntil > 0 && hasVoice(pcm.subarray(-3200))
+    if (this.replyUntil && (this.speaking || this.seq >= this.replyUntil)) {
+      this.replyUntil = 0
+      this.send({type:'session.update',session:{extra_body:{force_listen_count:this.seq + ROUND}}})
+    }
+    const goal = this.voiceUntil ? (this.speaking ? '听口令' : '确认口令') : this.task
+    this.awaitingFrame = false
     this.send({
       type: 'input_audio_buffer.append', format: 'pcm16', sample_rate_hz: 16000,
       audio: pcm64(pcm), duration_ms: 1000, audio_end_ms: ++this.seq * 1000,
-      ...(!this.listening && {video_frames: [this.snapshot()]}),
+      video_frames: [this.snapshot(goal)],
     })
   }
 
@@ -163,18 +207,17 @@ export class RealtimePlayer {
     if (e.type === 'session.updated' && !this.ready) {
       clearTimeout(this.timeout)
       this.ready = true
-      if (!this.started) this.onReady()
-      this.started = true
-      if (this.firstAudio && !this.paused) {
-        this.voiceUntil = performance.now() + 4000
-        // Include the preceding quiet block so the first syllable isn't clipped.
-        if (this.preRoll) this.sendFrame(this.preRoll)
-        this.sendFrame(this.firstAudio)
-      }
-      this.preRoll = this.firstAudio = null
+      this.onReady()
       this.timer = setInterval(() => this.observe(), 1000)
     }
-    if (e.type === 'response.output_text.delta' && e.delta && !this.listening) this.onText?.(e.delta)
+    if (!this.paused && e.type === 'response.output_audio.delta' && e.delta) {
+      this.replyId = e.response_id
+      this.playback?.push(e, ack => this.send(ack))
+    }
+    if (this.replyUntil && e.type === 'response.output_audio.done' && e.response_id === this.replyId)
+      this.replyUntil = this.seq
+    if (!this.paused && e.type === 'response.output_audio_transcript.delta' && e.delta)
+      this.onText?.(e.delta)
     // The arguments and the complete output item can both describe one call.
     const item = e.type === 'response.output_item.done' && e.item?.type === 'function_call'
       ? e.item : (e.type === 'response.function_call_arguments.done' && e.name ? e : null)
@@ -183,7 +226,7 @@ export class RealtimePlayer {
     let result
     if (this.paused) result = {ok:false, error:'paused'}
     else if (item.name === targetTool.name) result = this.setVoiceTarget(item)
-    else if (this.listening) result = {ok:false, error:'awaiting_target'}
+    else if (this.task === '' || this.awaitingFrame) result = {ok:false, error:'awaiting_target', task:this.task}
     else {
       const id = parseCall(item)
       result = id === null ? {ok:false, error:'invalid_call'} : this.onCall(id)
@@ -191,24 +234,31 @@ export class RealtimePlayer {
     this.send({type: 'conversation.item.create', item: {
       type: 'function_call_output', call_id: item.call_id, output: JSON.stringify(result),
     }})
-    if (result.ok && item.name === targetTool.name) this.changeTask('只切' + result.target)
+    if (result.ok && item.name === targetTool.name && this.playback) {
+      // Give the model a brief spoken turn to acknowledge the command.
+      // The non-spoken slot keeps running even during forced listening.
+      this.replyId = null
+      this.replyUntil = this.seq + 3
+      this.send({type:'session.update',session:{extra_body:{force_listen_count:0}}})
+    }
     // The next observation consumes the tool result. Do not send response.create.
   }
 
   setVoiceTarget(item) {
-    if (!this.listening || !this.stream || performance.now() >= this.voiceUntil) return {ok:false, error:'no_voice_command'}
+    if (!this.stream || performance.now() >= this.voiceUntil) return {ok:false, error:'no_voice_command'}
+    if (this.speaking) return {ok:false, error:'still_speaking', message:'目标尚未更新。请听完后半句，看到“确认口令”后重新调用 set_target。'}
     let args
     try { args = JSON.parse(item.arguments) } catch { return {ok:false, error:'invalid_call'} }
     if (!args || Object.keys(args).length !== 1 || !fruitNames.includes(args.fruit) || !this.onTarget(args.fruit))
       return {ok:false, error:'invalid_target'}
-    this.voiceUntil = 0
+    this.changeTask('只切' + args.fruit)
     return {ok:true, target:args.fruit}
   }
 
   pause(value) {
     this.paused = value
     this.voiceUntil = 0
-    this.preRoll = this.firstAudio = null
+    if (value) this.playback?.clear()
     this.audio = []
     this.stream?.getTracks().forEach(t => { t.enabled = !value })
   }
@@ -233,6 +283,7 @@ export class RealtimePlayer {
     if (this.closed) return
     this.closed = true
     this.disconnect()
+    this.playback?.clear()
     this.node?.disconnect()
     this.stream?.getTracks().forEach(t => t.stop())
     this.context?.close()

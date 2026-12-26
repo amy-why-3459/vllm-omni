@@ -65,6 +65,7 @@
       <p class="lead">你指定水果，MiniCPM-o 5.5 看图出刀</p>
       <label>本局只切<select id="target"><option value="">请选择一种水果</option></select></label>
       <label class="mic"><input id="mic" type="checkbox">用麦克风实时指挥</label>
+      <label class="mic" id="speechRow" hidden><input id="speech" type="checkbox" checked>听 MiniCPM-o 语音回应</label>
       <p id="micHelp" hidden>说“只切西瓜”或“换成苹果”。未选水果时，等你指定后才开始计时。</p>
       <details id="settings">
         <summary>模型连接设置</summary>
@@ -75,7 +76,10 @@
       <p id="availability" role="status" hidden></p>
       <p id="error" role="alert" hidden></p>
       <button class="big gold" id="connect">连接并开始</button>
-      <button class="plain" id="demo">观看实机回放 · 只切西瓜</button>
+      <div class="replays">
+        <button class="plain" id="demo">西瓜局回放</button>
+        <button class="plain" id="voiceDemo">换目标回放</button>
+      </div>
     </section>
     <section id="break" hidden>
       <div id="result" hidden><span id="award">本局得分</span><b id="total"></b><p id="stats"></p></div>

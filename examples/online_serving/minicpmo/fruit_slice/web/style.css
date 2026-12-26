@@ -130,8 +130,9 @@ details small { color: #315b74; font-size: 14px }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
 .lead { text-align: center; text-wrap: balance }
-#demo { margin-top: 4px; color: #05698b; padding: 12px 15px; border-radius: 40px; background: #dcf6fc }
-#demo:disabled { opacity: .65 }
+.replays { display: flex; gap: 10px; justify-content: center; margin-top: 4px }
+.replays button { color: #05698b; padding: 12px; border-radius: 40px; background: #dcf6fc; flex: 1 }
+.replays button:disabled { opacity: .65 }
 #micHelp { color: #315b74; font-size: 14px }
 #liveTarget {
   position: absolute; z-index: 1; top: var(--top); left: 50%; transform: translateX(-50%);
