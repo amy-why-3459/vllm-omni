@@ -3,7 +3,7 @@
 
 export const HOME = 'https://www.jd.com/'
 export const SEARCH = 'https://search.jd.com/Search'
-export const NO_ACTION = '没有执行操作。可以说“打开京东”“搜索羽绒服”或“打开第二件”。'
+export const NO_ACTION = '没有执行操作。可以说“搜索羽绒服”“向下滑”或“打开第二件”。'
 export const INVALID = '只能浏览商品，不能加购、下单或支付。'
 const forbidden = /下单|支付|结算|加购|购物车|购买|付款|转账|确认收货|提交订单|买下|买第|付钱|下个单/
 const cancel = /不要|不用|不想|别|取消|停止|不看|不打开|忽略/
@@ -35,11 +35,33 @@ export function cleanItem(row) {
   }
 }
 
+const directions = new Map([
+  ['down', '向下滑'],
+  ['up', '向上滑'],
+  ['top', '回到顶部'],
+  ['bottom', '滑到底部'],
+])
+
+function scrollDirection(text) {
+  const phrase = text
+    .replace(/^(?:请|麻烦|帮我|给我|再|继续|把页面|页面|屏幕)+/, '')
+    .replace(/(?:一下子|一下|一点点|一点儿|一点|一页|看看|一些|点儿|点|吧|好吗|谢谢)+$/, '')
+  if (/^(?:回到|返回|回|到|滑到|划到|滚到|翻到)(?:最上面|最上方|页顶|顶部|顶端|顶)$/.test(phrase)) return 'top'
+  if (/^(?:回到|到|滑到|划到|滚到|翻到)(?:最下面|最下方|页底|底部|底端|底)$/.test(phrase)) return 'bottom'
+  const match =
+    phrase.match(/^(?:向|往|朝)?([上下])(?:滑|划|翻|滚)(?:动|页|屏|一屏|一滑)?$/) ||
+    phrase.match(/^(?:向|往|朝)([上下])(?:看|拉|走)?$/) ||
+    phrase.match(/^(?:翻|滑|滚动|划)(?:向|往)([上下])$/)
+  if (match) return match[1] === '下' ? 'down' : 'up'
+}
+
 export function fromText(raw) {
   if (typeof raw !== 'string' || raw.length > 64) return { action: 'ignore' }
   const text = raw.normalize('NFKC').replace(/[\s。，、！!?？]/gu, '')
   if (forbidden.test(text)) return { action: 'blocked' }
   if (cancel.test(text) || /[/:=&#%]/u.test(text)) return { action: 'ignore' }
+  const direction = scrollDirection(text)
+  if (direction) return { action: 'scroll', direction }
   if (/返回|回到列表|上一页/.test(text)) return { action: 'back' }
   if ((text.match(/第/g) || []).length > 1) return { action: 'ignore' }
   if (/最后一[件款个条]/.test(text)) return { action: 'detail', index: -1 }
@@ -69,6 +91,10 @@ export function fromSpeech({ spoken, text }) {
   if (forbidden.test(spoken)) return { action: 'blocked' }
   const raw = fromText(spoken)
   const normalized = fromText(text)
+  if (raw.action === 'scroll' || normalized.action === 'scroll') {
+    if (raw.direction !== normalized.direction) return { action: 'ignore' }
+    return normalized
+  }
   if (normalized.action === 'detail' && (raw.action !== 'detail' || raw.index !== normalized.index))
     return { action: 'ignore' }
   if (raw.action === 'detail' && normalized.action !== 'detail') return { action: 'ignore' }
@@ -80,6 +106,9 @@ export function resolveCommand(command, rows) {
   const { action, index, keyword = '' } = command || {}
   if (typeof keyword !== 'string') return { error: NO_ACTION }
   if (action === 'blocked' || forbidden.test(keyword)) return { error: INVALID }
+  if (action === 'scroll' && directions.has(command.direction)) {
+    return { action, direction: command.direction, label: directions.get(command.direction) }
+  }
   if (action === 'home') return { action, url: HOME, label: '打开京东', message: '已请求打开京东首页' }
   if (action === 'search') {
     const q = keyword.trim().replace(/羽绒衣|羽绒外套/g, '羽绒服')

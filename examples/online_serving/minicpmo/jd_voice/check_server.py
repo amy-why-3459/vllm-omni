@@ -36,10 +36,23 @@ class TestDemo(AioHTTPTestCase):
     async def test_package(self):
         async with self.client.get("/jd-voice-bridge.zip") as response:
             with ZipFile(BytesIO(await response.read())) as archive:
-                self.assertEqual(set(archive.namelist()), {"manifest.json", "search.js"})
+                self.assertEqual(set(archive.namelist()), {"manifest.json", "search.js", "scroll.js"})
                 manifest = json.loads(archive.read("manifest.json"))
                 self.assertFalse(manifest.get("permissions"))
-                for match in manifest["content_scripts"][0]["matches"]:
+                self.assertFalse(manifest.get("host_permissions"))
+                search, scroll = manifest["content_scripts"]
+                self.assertEqual(scroll["js"], ["scroll.js"])
+                self.assertEqual(
+                    set(scroll["matches"]),
+                    {
+                        "https://www.jd.com/",
+                        "https://global.jd.com/",
+                        "https://search.jd.com/Search*",
+                        "https://search.jd.com/search*",
+                        "https://item.jd.com/*.html*",
+                    },
+                )
+                for match in search["matches"]:
                     self.assertTrue(match.startswith("https://search.jd.com/"))
 
     def test_model_output(self):

@@ -618,3 +618,37 @@ dialog button {
     transition: none !important;
   }
 }
+.scrollControls {
+  display: flex;
+  gap: 9px;
+  margin-top: 9px;
+}
+.scrollControls button {
+  flex: 1;
+  font-weight: 600;
+  background: #f6f6f7;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 14px;
+}
+.scrollControls button:hover {
+  color: var(--red);
+  background: #fff0f1;
+}
+#bridgeHint {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #793c16;
+  background: #fff3eb;
+  padding: 12px;
+  border-radius: 12px;
+}
+#bridgeHelp {
+  color: var(--red);
+  font-weight: 600;
+}
+#bridgeStatus {
+  color: #197755;
+  font-weight: 600;
+}

@@ -19,6 +19,15 @@ let shop,
   pendingPage,
   waitingForSync = false,
   detail = null
+const shopOrigins = new Set([
+  'https://www.jd.com',
+  'https://global.jd.com',
+  'https://search.jd.com',
+  'https://item.jd.com',
+])
+let scrollOrigin,
+  scrollRequest,
+  viewingShop = false
 let mic = null,
   controller = null,
   ready = false,
@@ -31,6 +40,11 @@ function notify(text, error = false) {
 // Request the microphone on the visible page. Only open a window once
 // a valid command has produced a concrete JD destination.
 function navigate(page) {
+  scrollRequest = null
+  scrollOrigin = null
+  viewingShop = false
+  $('bridgeHint').hidden = true
+  $('bridgeStatus').textContent = ''
   try {
     if (shop && !shop.closed) {
       shop.location.replace(page.url)
@@ -52,6 +66,7 @@ function navigate(page) {
     notify('已识别“' + page.label + '”。浏览器拦截了新窗口，请点击上方按钮继续。', true)
     return
   }
+  viewingShop = true
   pendingPage = null
   $('blocked').hidden = true
   notify(page.message + '。' + (page.action === 'search' ? '请按导购页的编号选款。' : ''))
@@ -118,10 +133,72 @@ function render() {
     $('grid').append(card)
   })
 }
+function scrollLocal(direction, offline) {
+  $('bridgeStatus').textContent = ''
+  $('bridgeHint').hidden = !offline
+  const root = document.scrollingElement
+  const start = root.scrollTop
+  const step = Math.round(root.clientHeight * 0.78)
+  const top = { up: start - step, down: start + step, top: 0, bottom: root.scrollHeight }[direction]
+  const end = Math.min(Math.max(top, 0), root.scrollHeight - root.clientHeight)
+  const note = offline ? '京东窗口未连接扩展。' : ''
+  if (end === start) {
+    const boundary = top <= 0 ? '顶部' : '底部'
+    return notify(note + '导购页已到' + boundary + '。')
+  }
+  window.scrollTo({
+    top: end,
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+  })
+  notify(note + '导购页已向' + (end > start ? '下' : '上') + '滚动。')
+}
+
+function scrollPage(command) {
+  const remote = viewingShop && shop && !shop.closed
+  if (!remote || !scrollOrigin) return scrollLocal(command.direction, !!remote)
+  const id = generation
+  scrollRequest = { id, direction: command.direction }
+  shop.postMessage({ type: 'jd-scroll-v1', id, direction: command.direction }, scrollOrigin)
+  notify('已请求京东页面' + command.label + '。')
+  setTimeout(() => {
+    if (scrollRequest?.id !== id || generation !== id) return
+    scrollRequest = null
+    $('bridgeStatus').textContent = ''
+    notify('京东窗口没有响应。请确认页面已加载并完成验证，再试一次。', true)
+  }, 2400)
+}
+
+window.addEventListener('message', ({ origin, source, data }) => {
+  if (!shop || source !== shop || !shopOrigins.has(origin)) return
+  if (viewingShop && data?.type === 'jd-scroll-ready-v1') {
+    scrollOrigin = origin
+    $('bridgeHint').hidden = true
+    $('bridgeStatus').textContent = '京东滚动已连接'
+    return
+  }
+  if (
+    data?.type !== 'jd-scroll-result-v1' ||
+    origin !== scrollOrigin ||
+    !scrollRequest ||
+    data.id !== generation ||
+    scrollRequest.id !== data.id ||
+    ![-1, 0, 1].includes(data.delta)
+  )
+    return
+  const down = ['down', 'bottom'].includes(scrollRequest.direction)
+  scrollRequest = null
+  if (!data.delta) return notify('京东页面已到' + (down ? '底部' : '顶部') + '，或当前页面无法滚动。')
+  notify('京东页面已向' + (data.delta > 0 ? '下' : '上') + '滚动。')
+})
+
 function run(command) {
   generation++
   const next = resolveCommand(command, items)
   if (next.error) return notify(next.error, true)
+  if (next.action === 'scroll') return scrollPage(next)
+  $('bridgeHint').hidden = true
+  viewingShop = false
+  $('bridgeStatus').textContent = ''
   waitingForSync = next.action === 'search'
   detail = next.action === 'detail' ? next : null
   if (next.action === 'search' || next.action === 'home') {
@@ -161,7 +238,7 @@ $('form').onsubmit = (event) => {
   $('command').value = ''
 }
 $('back').onclick = () => run({ action: 'back' })
-$('sync').onclick = () => $('help').showModal()
+$('sync').onclick = $('bridgeHelp').onclick = () => $('help').showModal()
 
 function setState(state) {
   const [headline, intro] = {

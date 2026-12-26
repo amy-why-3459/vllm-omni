@@ -1,11 +1,24 @@
 {
   "manifest_version": 3,
-  "name": "京东搜索同步 · 本地语音导购",
-  "version": "1.0.0",
-  "description": "将导购窗口打开的京东搜索页前六件可见商品同步到本机 7867 端口。",
-  "content_scripts": [{
-    "matches": ["https://search.jd.com/Search*", "https://search.jd.com/search*"],
-    "js": ["search.js"],
-    "run_at": "document_idle"
-  }]
+  "name": "京东语音导购 · 滚动与搜索同步",
+  "version": "1.1.0",
+  "description": "让本机 7867 端口的语音导购滚动它打开的京东网页，并同步搜索结果。",
+  "content_scripts": [
+    {
+      "matches": ["https://search.jd.com/Search*", "https://search.jd.com/search*"],
+      "js": ["search.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.jd.com/",
+        "https://global.jd.com/",
+        "https://search.jd.com/Search*",
+        "https://search.jd.com/search*",
+        "https://item.jd.com/*.html*"
+      ],
+      "js": ["scroll.js"],
+      "run_at": "document_idle"
+    }
+  ]
 }

@@ -79,3 +79,28 @@ test('speech gate discards silence and isolated clicks and bounds recording', ()
   for (let i = 0; i < 84; i++) assert.equal(gate.push(loud), undefined)
   assert.equal(gate.push(loud).length, 85 * 1600)
 })
+
+test('scroll directions, destinations and spoken variants do not navigate', () => {
+  for (const [phrase, direction] of [
+    ['向下滑', 'down'],
+    ['往下划一点', 'down'],
+    ['请继续往下翻一页', 'down'],
+    ['下滑', 'down'],
+    ['往上翻', 'up'],
+    ['向上滚动一下', 'up'],
+    ['返回顶部', 'top'],
+    ['回到顶部', 'top'],
+    ['滑到底部', 'bottom'],
+  ]) {
+    const cmd = select(phrase)
+    assert.equal(cmd.action, 'scroll', phrase)
+    assert.equal(cmd.direction, direction, phrase)
+    assert.equal(cmd.url, undefined)
+    assert.equal(fromSpeech({ spoken: phrase, text: cmd.label }).direction, direction)
+  }
+  assert.equal(fromSpeech({ spoken: '向上滑', text: '向下滑' }).action, 'ignore')
+  assert.equal(fromSpeech({ spoken: '不要向下滑', text: '向下滑' }).action, 'ignore')
+  assert.equal(fromSpeech({ spoken: '打开第二件', text: '向下滑' }).action, 'ignore')
+  assert.ok(resolveCommand({ action: 'scroll', direction: 'checkout' }, items).error)
+  assert.ok(select('向下滑并付款').error)
+})

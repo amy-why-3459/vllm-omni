@@ -73,7 +73,7 @@ def create_app(model_port=18757):
     async def bridge(_request):
         buffer = BytesIO()
         with ZipFile(buffer, "w") as archive:
-            for name in ("manifest.json", "search.js"):
+            for name in ("manifest.json", "search.js", "scroll.js"):
                 archive.write(ROOT / "extension" / name, name)
         return web.Response(body=buffer.getvalue(), content_type="application/zip")
 
