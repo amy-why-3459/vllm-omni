@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 import {Round, ROUND, names, fruitNames, BOMB} from './engine.mjs'
+import {colorNames, targetFor, taskFor} from './targets.mjs'
 import {Painter, loaded} from './painter.mjs'
 import {replay, voiceReplay} from './recording.mjs'
 import {RealtimePlayer, VoicePlayback} from './realtime.mjs'
@@ -21,11 +22,68 @@ const isLocal = ['127.0.0.1','localhost','[::1]'].includes(location.hostname)
 const localEndpoint = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/v1/realtime'
 $('endpoint').value = isLocal ? localEndpoint : 'ws://127.0.0.1:18755/v1/realtime'
 $('model').value = settings('model') || 'minicpmo-5.5'
-for (const name of fruitNames) {
-  $('target').add(new Option(name, name))
-  $('liveTarget').add(new Option('只切' + name, name))
+const pickers = [$('target'), $('liveTarget')]
+let selected = ''
+for (const picker of pickers) {
+  for (const [label, names] of [['按水果', fruitNames], ['按果皮颜色', colorNames]]) {
+    const group = document.createElement('optgroup')
+    group.label = label
+    for (const name of names) group.append(new Option(picker === $('target') ? name : taskFor(name), name))
+    picker.append(group)
+  }
+  picker.add(new Option('自定义组合…', 'custom'))
+  picker.onchange = () => {
+    if (picker.value !== 'custom') return selectGoal(picker.value)
+    picker.value = selected
+    $('expression').value = ''
+    updateMatches()
+    $('custom').showModal()
+    $('expression').focus()
+  }
 }
-const taskFor = name => name ? '只切' + name : ''
+function selectGoal(label, voice = false) {
+  const live = mode === 'playing' && round.mode === 'ai'
+  if ((voice && !live) || (label && !targetFor(label))) return false
+  if (voice) $('custom').close()
+  selected = label
+  for (const picker of pickers) {
+    picker.querySelector('[data-custom]')?.remove()
+    if (label && !fruitNames.includes(label) && !colorNames.includes(label)) {
+      const option = new Option(picker === $('target') ? label : taskFor(label), label)
+      option.dataset.custom = ''
+      picker.add(option)
+    }
+    picker.value = label
+  }
+  if (live) {
+    round.target = label
+    $('hint').textContent = ''
+    if (!voice) ai.changeTask(taskFor(label))
+    $('log').textContent = (voice ? '听到了，' : '目标已设置，') + taskFor(label)
+  } else syncConnect()
+  return true
+}
+function updateMatches() {
+  const rule = targetFor($('expression').value, targetFor(selected))
+  $('apply').disabled = !rule
+  $('matches').textContent = rule ? '会切中 ' + rule.kinds.map(i => fruitNames[i]).join('、')
+    : $('expression').value ? '无法匹配，请选择示例或修改条件。' : '点上方示例试一试'
+  return rule
+}
+$('expression').oninput = updateMatches
+for (const button of $('examples').children) button.onclick = () => {
+  $('expression').value = button.textContent
+  updateMatches()
+}
+$('customForm').onsubmit = e => {
+  e.preventDefault()
+  const rule = updateMatches()
+  if (!rule) return
+  $('custom').close()
+  selectGoal(rule.label)
+}
+$('cancelRule').onclick = () => $('custom').close()
+
 for (let i = 0; i < 25; i++) {
   const star = document.createElement('i')
   const size = 9 + Math.random()*23
@@ -90,13 +148,12 @@ function syncConnect() {
   if (connecting) return
   const needsTarget = !$('target').value && !$('mic').checked
   $('connect').disabled = !!availability || needsTarget
-  $('connect').textContent = availability || (needsTarget ? '请先选择水果' : '连接并开始')
+  $('connect').textContent = availability || (needsTarget ? '请先选择目标' : '连接并开始')
 }
-$('target').onchange = syncConnect
 $('mic').onchange = () => {
   $('micHelp').hidden = !$('mic').checked
   $('speech').disabled = !$('mic').checked
-  $('target').options[0].text = $('mic').checked ? '等我用语音指定' : '请选择一种水果'
+  $('target').options[0].text = $('mic').checked ? '等我用语音指定' : '请选择水果或颜色'
   syncConnect()
 }
 function stopStatus() {
@@ -151,6 +208,7 @@ function stopAI() {
 function showHome() {
   stopAI()
   cancelAnimationFrame(frameId)
+  $('custom').close()
   panel.close()
   drag = round = painter = null
   mode = 'home'
@@ -183,19 +241,15 @@ $('restart').onclick = () => start(round.mode, round.replay)
 $('pause').onclick = pause
 $('resume').onclick = resume
 
-function changeTarget(name, voice = false) {
-  const kind = fruitNames.indexOf(name)
-  if (kind < 0 || mode !== 'playing' || round.mode !== 'ai') return false
-  if (round.target !== kind) {
-    round.target = kind
-    $('target').value = $('liveTarget').value = name
-    $('hint').textContent = ''
-    if (!voice) ai.changeTask(taskFor(name))
-  }
-  $('log').textContent = (voice ? '听到了，' : '目标已设置，') + taskFor(name)
-  return true
+function setView(enabled) {
+  $('toggleView').setAttribute('aria-pressed', String(enabled))
+  $('toggleView').textContent = round.hand ? (enabled ? '隐藏数字键' : '数字键提示')
+    : (enabled ? '收起视野' : 'AI 视野')
+  painter.showKeys = round.hand && enabled
+  $('preview').hidden = round.hand || !enabled
+  if (round.replay && enabled) painter.drawCamera(taskFor(round.rule.label))
 }
-$('liveTarget').onchange = () => changeTarget($('liveTarget').value)
+$('toggleView').onclick = () => setView($('toggleView').getAttribute('aria-pressed') !== 'true')
 
 function start(which, recording = replay) {
   if (connecting) return
@@ -204,8 +258,8 @@ function start(which, recording = replay) {
   effect('click')
   if (which === 'ai') showAI('', false)
   else showHome()
-  const task = taskFor($('target').value)
-  const target = which === 'ai' ? fruitNames.indexOf($('target').value) : -1
+  const task = taskFor(selected)
+  const target = which === 'ai' ? selected : ''
   const begin = () => {
     if (which === 'ai') {
       connecting = false
@@ -221,15 +275,18 @@ function start(which, recording = replay) {
     $('combo').hidden = true
     $('player').textContent = which === 'demo' ? '实机回放 · 只切' + fruitNames[recording.target]
       : 'MiniCPM-o 5.5' + ($('mic').checked ? ' · 语音指挥' : '')
-    $('log').textContent = which === 'demo' ? 'MiniCPM-o 5.5' : task || '等待语音指定水果'
+    $('log').textContent = which === 'demo' ? 'MiniCPM-o 5.5' : task || '等待语音指定目标'
     $('hint').textContent = which === 'hand' ? '划过水果，躲开炸弹！' : ''
-    if (which === 'ai' && target < 0) $('hint').textContent = '请说“只切西瓜”或点上方选择'
+    if (which === 'ai' && !target) $('hint').textContent = '请说“只切红色”或点上方选择'
     round = new Round(which, target, (f, angle, points) => {
       painter.split(f,angle,points,round.elapsed)
       effect(f.kind === BOMB ? 'bomb' : 'slice')
-      if (which !== 'hand') $('log').textContent = '切中 ' + f.id + ' 号' + names[f.kind] + '  ·  ' + (points>0?'+':'') + points
+      if (which !== 'hand') $('log').textContent = '切中' + names[f.kind] + '  ·  ' + (points>0?'+':'') + points
     }, which === 'demo' ? recording : null)
     painter = new Painter(field)
+    $('preview').replaceChildren(painter.camera)
+    painter.camera.setAttribute('aria-label', which === 'demo' ? '按回放重建的 AI 视野' : '发给模型的画面')
+    setView(false)
     lastFrame = performance.now()
     tick(lastFrame)
   }
@@ -244,15 +301,15 @@ function start(which, recording = replay) {
     endpoint: $('endpoint').value.trim(), model: $('model').value.trim(), task,
     snapshot: goal => painter.snapshot(goal), onReady: begin,
     playback: speak ? new VoicePlayback(audio) : null,
-    onTarget: name => changeTarget(name, true),
+    onTarget: name => selectGoal(name, true),
     onListening: active => {
       $('log').textContent = active ? '正在听新的目标…'
-        : round.target < 0 ? '请再说一次水果名' : '继续只切' + fruitNames[round.target]
+        : !round.rule ? '请再说一次水果或颜色' : '继续只切' + round.rule.label
     },
     onCall: id => {
       const result = round.cut(id)
       if (result.error === 'wrong_target') $('log').textContent = '已跳过' + result.fruit + '，只切' + result.target
-      if (result.error === 'not_visible') $('log').textContent = id + ' 号已离场，等待下一刀'
+      if (result.error === 'not_visible') $('log').textContent = '水果已离场，等待下一刀'
       // Keep the score in the HUD. Sending it back on every hit often
       // encourages spoken play-by-play while the user is giving commands.
       return result.ok ? {ok:true, id, fruit:result.fruit} : result
@@ -268,7 +325,7 @@ function tick(now) {
   lastFrame = now
   const before = round.nextCall
   const previousTarget = round.target
-  if (round.mode !== 'ai' || round.target >= 0) round.step(dt, painter.w, painter.h)
+  if (round.mode !== 'ai' || round.rule) round.step(dt, painter.w, painter.h)
   if (round.replay && round.target !== previousTarget) {
     $('player').textContent = '实机回放 · 只切' + fruitNames[round.target]
     $('log').textContent = '语音换目标，' + taskFor(fruitNames[round.target])
@@ -276,9 +333,11 @@ function tick(now) {
   if (round.replay && before !== round.nextCall) {
     const call = round.replay.calls[round.nextCall-1]
     if (!call.hit) $('log').textContent = call.rejected !== undefined
-      ? '已跳过' + fruitNames[call.rejected] + '，只切' + fruitNames[round.target] : call.id + ' 号未命中'
+      ? '已跳过' + fruitNames[call.rejected] + '，只切' + fruitNames[round.target] : '未命中，等待下一刀'
   }
   painter.draw(round)
+  if (round.replay && !$('preview').hidden && Math.floor(round.elapsed) !== Math.floor(round.elapsed - dt))
+    painter.drawCamera(taskFor(round.rule.label))
   const seconds = Math.ceil(ROUND - round.elapsed)
   $('time').textContent = seconds
   $('time').parentNode.classList.toggle('urgent', seconds <= 10)
@@ -291,6 +350,7 @@ function tick(now) {
 }
 function pause() {
   if (mode !== 'playing') return
+  $('custom').close()
   mode = 'paused'
   ai?.pause(true)
   drag = null
@@ -308,6 +368,7 @@ function resume() {
   frameId = requestAnimationFrame(tick)
 }
 function end() {
+  $('custom').close()
   mode = 'done'
   stopAI()
   drag = null
@@ -342,6 +403,7 @@ field.onpointermove = e => {
 }
 field.onpointerup = field.onpointercancel = field.onlostpointercapture = e => { if (e.isPrimary) drag = null }
 window.addEventListener('keydown', e => {
+  if ($('custom').open || (e.code === 'Space' && e.target.matches?.('button, select'))) return
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
   if (mode === 'playing' && round.hand && /^[1-9]$/.test(e.key)) round.cut(Number(e.key))
   if (mode === 'playing' && (e.key === 'Escape' || e.code === 'Space')) {

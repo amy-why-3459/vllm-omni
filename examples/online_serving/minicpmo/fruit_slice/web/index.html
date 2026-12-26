@@ -36,14 +36,18 @@
       <div class="signature">MiniCPM-o 5.5<span></span>实时视觉互动</div>
     </section>
     <section id="round" aria-label="游戏中" hidden>
-      <canvas id="field" aria-label="水果场，用手指或鼠标划过水果，也可以按数字键切开对应水果"></canvas>
+      <canvas id="field" aria-label="水果场，用手指或鼠标划过水果，也可打开数字键提示后按键切水果"></canvas>
       <div class="hud">
         <div class="points glass"><svg><use href="#i-cup"/></svg><b id="score">0</b></div>
         <div class="time glass"><svg><use href="#i-timer"/></svg><b id="time">60</b></div>
       </div>
-      <select id="liveTarget" aria-label="更换当前目标" hidden><option value="" disabled>选择水果</option></select>
+      <select id="liveTarget" aria-label="更换当前目标" hidden><option value="" disabled>选择目标</option></select>
       <div id="combo" hidden></div>
       <div id="live" class="glass" hidden><svg><use href="#i-bot"/></svg><div><strong id="player"></strong><span id="log" aria-live="polite"></span></div></div>
+      <aside id="viewTools">
+        <div id="preview" hidden></div>
+        <button type="button" id="toggleView" aria-pressed="false">AI 视野</button>
+      </aside>
       <div id="hint" role="status"></div>
     </section>
     <div class="tools">
@@ -56,17 +60,17 @@
     <button class="circle close" id="close" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
     <h2 id="heading"></h2>
     <section id="guide" hidden>
-      <p><b>手动挑战</b>在 60 秒内划过水果，或按键盘上对应的数字键。每颗 10 分，快速连切还有加分。小心黑色炸弹，切中扣 30 分。</p>
-      <p><b>AI 挑战</b>选一种水果，模型看图读出编号后出刀。只有指定的水果能被切开。对局中点顶部的目标就能换一种。</p>
-      <p><b>语音指挥</b>打开麦克风，说“只切西瓜”或“换成苹果”。看顶部确认目标。模型只接收游戏画面及你授权的声音。</p>
+      <p><b>手动挑战</b>在 60 秒内划过水果，或打开「数字键提示」后按对应数字键。每颗 10 分，快速连切还有加分。小心黑色炸弹，切中扣 30 分。</p>
+      <p><b>AI 挑战</b>可按种类或果皮颜色选目标。红色包括苹果和草莓，西瓜算绿色。点「AI 视野」查看模型读到的编号。</p>
+      <p><b>语音指挥</b>打开麦克风，说“只切红色”“再加上黄色”或“换成苹果”。看顶部确认目标。模型只接收游戏画面及你授权的声音。</p>
       <button class="big gold" id="understood">知道了</button>
     </section>
     <section id="setup" hidden>
-      <p class="lead">你指定水果，MiniCPM-o 5.5 看图出刀</p>
-      <label>本局只切<select id="target"><option value="">请选择一种水果</option></select></label>
+      <p class="lead">按水果或颜色选目标，AI 看图出刀</p>
+      <label>本局目标<select id="target"><option value="">请选择水果或颜色</option></select></label>
       <label class="mic"><input id="mic" type="checkbox">用麦克风实时指挥</label>
       <label class="mic" id="speechRow" hidden><input id="speech" type="checkbox" checked>听 MiniCPM-o 语音回应</label>
-      <p id="micHelp" hidden>说“只切西瓜”或“换成苹果”。未选水果时，等你指定后才开始计时。</p>
+      <p id="micHelp" hidden>说“只切红色”“再加上黄色”或“换成西瓜”。未选目标时，等你指定后才开始计时。</p>
       <details id="settings">
         <summary>模型连接设置</summary>
         <label>Realtime WebSocket<input id="endpoint" spellcheck="false" type="url" autocomplete="off"></label>
@@ -87,6 +91,22 @@
       <button class="big blue" id="restart">再来一局</button>
       <button class="plain" id="homeBtn">回到首页</button>
     </section>
+  </dialog>
+  <dialog id="custom" aria-labelledby="customHeading">
+    <form id="customForm">
+      <h2 id="customHeading">组合目标</h2>
+      <label>输入水果、颜色或排除条件
+        <input id="expression" maxlength="48" placeholder="例如，红色和黄色" autocomplete="off" required>
+      </label>
+      <div id="examples">
+        <button type="button">红色和黄色</button>
+        <button type="button">除了绿色都切</button>
+        <button type="button">红色不要草莓</button>
+      </div>
+      <p id="matches" role="status"></p>
+      <button class="big gold" id="apply" type="submit">确定目标</button>
+      <button class="plain" type="button" id="cancelRule">取消</button>
+    </form>
   </dialog>
   <script src="app.mjs" type="module"></script>
 </body>

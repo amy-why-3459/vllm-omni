@@ -145,3 +145,31 @@ details small { color: #315b74; font-size: 14px }
   #liveTarget { top: calc(var(--top) + var(--size) + 12px); height: 39px; font-size: 16px; border-width: 2px }
   #liveTarget:not([hidden]) + #combo { top: calc(var(--top) + var(--size) + 58px) }
 }
+#liveTarget { max-width: min(92vw, 24em); text-overflow: ellipsis }
+#viewTools {
+  position: absolute; right: var(--gutter); bottom: max(4.5%, env(safe-area-inset-bottom));
+  display: grid; justify-items: end; gap: 9px; pointer-events: none;
+}
+#toggleView {
+  pointer-events: auto; border: 2px solid #fff; border-radius: 24px; color: white;
+  box-shadow: 0 3px 0 #004a70a8; background: #005683db; padding: 8px 15px; font-size: 15px;
+}
+#toggleView[aria-pressed=true] { background: #fff7d4; color: #073c58 }
+#preview {
+  border: 3px solid #fff; border-radius: 14px; background: #07527c; overflow: hidden;
+  box-shadow: 0 5px 19px #03304861;
+}
+#preview canvas { display: block; max-width: min(27vw, 345px); max-height: 32vh }
+#examples { display: flex; flex-wrap: wrap; gap: 8px }
+#examples button { padding: 8px 12px; background: #dcf6fc; color: #005880; border-radius: 18px; font-size: 14px }
+#matches { color: #00745a; margin: 14px 0 0 }
+@media (max-width: 810px) {
+  #viewTools { bottom: calc(4.5% + 78px) }
+  #preview canvas { max-height: 26vh }
+  #toggleView { padding: 6px 10px; font-size: 13px }
+  #liveTarget { max-width: 90vw }
+  #live { min-width: 0; width: max-content; max-width: 94vw; line-height: 1.25 }
+  #live > div { min-width: 0 }
+  #live span { max-width: 67vw }
+  #hint { bottom: 20%; font-size: clamp(13px,3vw,18px) }
+}

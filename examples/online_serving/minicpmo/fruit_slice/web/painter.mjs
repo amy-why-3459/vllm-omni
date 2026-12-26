@@ -95,6 +95,20 @@ function half(g, f, side, angle, t) {
   g.restore()
 }
 
+function drawNumber(g, f) {
+  const r = f.r
+  g.font = '1000 ' + Math.floor(r*(f.id < 10 ? .91 : .77)) + 'px Arial, sans-serif'
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.lineJoin = 'round'
+  g.strokeStyle = '#111629'
+  g.lineWidth = Math.max(4, r*.105)
+  const y = f.kind === 4 ? r*.22 : r*.09
+  g.strokeText(String(f.id),0,y)
+  g.fillStyle = '#fff'
+  g.fillText(String(f.id),0,y)
+}
+
 export class Painter {
   constructor(canvas) {
     this.canvas = canvas
@@ -116,20 +130,36 @@ export class Painter {
     this.camera.height = Math.round(this.h*k)
   }
 
-  snapshot(task) {
-    // Reproduce the player's target indicator, without IDs or scene metadata.
+  drawCamera(task) {
+    // IDs belong to the model's observation. Never paint them on the AI playfield.
+    // Use the same canvas for the optional preview and the JPEG upload.
     const g = this.camera.getContext('2d')
     const {width, height} = this.camera
     g.drawImage(this.canvas, 0, 0, width, height)
+    g.save()
+    g.scale(width / this.w, height / this.h)
+    for (const f of this.round.fruits) {
+      if (!f.visible || f.kind === BOMB) continue
+      g.save()
+      g.translate(f.x,f.y)
+      drawNumber(g, f)
+      g.restore()
+    }
+    g.restore()
     if (task) {
-      const size = Math.round(Math.min(width * .078, height * .068))
+      const size = Math.floor(Math.min(width / (task.length + 1), width * .078, height * .068))
+      const labelWidth = size * (task.length + 1)
       g.font = 'bold ' + size + 'px sans-serif'
       g.textAlign = 'center'
       g.fillStyle = '#fff7d4'
-      g.fillRect((width - size*5)/2, 4, size*5, size*1.4)
+      g.fillRect((width - labelWidth)/2, 4, labelWidth, size*1.4)
       g.fillStyle = '#073c58'
       g.fillText(task, width/2, 4+size*1.05)
     }
+  }
+
+  snapshot(task) {
+    this.drawCamera(task)
     return this.camera.toDataURL('image/jpeg', .9).split(',')[1]
   }
 
@@ -148,6 +178,7 @@ export class Painter {
   }
 
   draw(round) {
+    this.round = round
     const {w,h,g} = this
     const now = round.elapsed
     const scale = Math.max(w/bg.width, h/bg.height)
@@ -181,18 +212,7 @@ export class Painter {
       g.shadowBlur = r*.13
       sprite(g, f)
       g.shadowColor = 'transparent'
-      if (f.kind !== BOMB) {
-        g.font = '1000 ' + Math.floor(r*(f.id < 10 ? .91 : .77)) + 'px Arial, sans-serif'
-        g.textAlign = 'center'
-        g.textBaseline = 'middle'
-        g.lineJoin = 'round'
-        g.strokeStyle = '#111629'
-        g.lineWidth = Math.max(4, r*.105)
-        const y = f.kind === 4 ? r*.22 : r*.09
-        g.strokeText(String(f.id),0,y)
-        g.fillStyle = '#fff'
-        g.fillText(String(f.id),0,y)
-      }
+      if (round.hand && this.showKeys && f.kind !== BOMB) drawNumber(g, f)
       g.restore()
     }
     this.lines = this.lines.filter(l => now-l.now < .22)
