@@ -57,10 +57,10 @@ python server.py --port 7865 --model-port 18755
 ## 部署说明
 
 - `server.py` 使用 aiohttp，仅监听 127.0.0.1。它提供静态文件并将同源的 `/v1/realtime` 固定转发给本机推理服务。静态托管页面也可以在「模型连接设置」中选择浏览器可访问的可信 WebSocket 服务。HTTPS 页面连接远程服务时请用 WSS。
-- 默认模型别名为 `minicpmo-5.5`。可设置 `MODEL_PATH`、`MODEL_PORT`、`WEB_PORT` 和 `MINICPM_DEPS`。当前机器的 `run.sh` 会在该工作树旁边查找已有的 5.5 依赖。如果在其他机器上运行，需要先准备带有 `minicpmo5_5.MiniCPMO5_5` 的 vLLM、匹配的 vllm-omni，以及包含可信 `fc_protocol.py` 的权重，并适配本机的环境激活和 GPU 预约方式。
-- 默认的 `thinker.yaml` 使用 BF16、TP1、FlashAttention 3 和 Decode / 短 Prefill CUDA Graph，实测设备为一张 NVIDIA L20X。模型加载约占 66 GiB，还需要 KV 缓存及运行空间。它支持视觉、语音输入和工具调用。
-- 双卡模式复用 [5.5 低延迟语音配置](../../../../vllm_omni/deploy/minicpmo_5_5_audio_low_latency.yaml)。本地代理在会话创建时附加中文参考音频。即使关闭播放，三阶段推理仍可能执行声码器，因此仍需参考音频。播放端依次排入 PCM 音频，仅在实际播放结束后发送 `playback.ack`。
-- 页面不会采集摄像头或桌面。出刀时每秒发送一帧游戏画布 JPEG 和 16 kHz 单声道 PCM16。未授权麦克风时发送静音，暂停时停发，退出后关闭媒体轨道。手动和回放模式不建立推理连接。
+- 默认模型别名为 `minicpmo-5.5`。可设置 `MODEL_PATH`、`MODEL_PORT`、`WEB_PORT` 和 `MINICPM_DEPS`。如果工作树旁边的依赖版本较旧，请用 `MINICPM_DEPS` 显式指定兼容的 Python 包目录，多个目录用冒号分隔。如果在其他机器上运行，需要先准备带有 `minicpmo5_5.MiniCPMO5_5` 的 vLLM、匹配的 vllm-omni，以及包含可信 `fc_protocol.py` 的权重，并适配本机的环境激活和 GPU 预约方式。
+- 默认的 [单卡配置](thinker.yaml) 显式选择 `minicpmo_5_5_thinker_only`，只加载 Thinker，支持视觉、语音输入和工具调用。BF16 权重约占 66 GiB，另设 8 GiB KV 缓存，还需预留运行空间。单卡模式最多同时运行两局，启用音视频并行编码、静音前缀缓存和 CUDA Graph。首次启动时 FlashInfer 会自动调优。
+- 双卡模式使用 [5.5 默认双工配置](../../../../vllm_omni/deploy/minicpmo_5_5.yaml)，在第二张卡上运行 Talker 和 Code2Wav。Talker 生成首批 13 个语音码后即可交给声码器。本地代理在会话创建时附加中文参考音频。即使关闭播放，三阶段推理仍可能执行声码器，因此仍需参考音频。播放端依次排入 PCM 音频，仅在实际播放结束后发送 `playback.ack`。
+- 页面只发送游戏画布 JPEG 和每次一秒的 16 kHz 单声道 PCM16。关闭麦克风时，客户端使用输入时钟，每秒最多取三帧，每帧附带静音。上一帧尚未处理完时跳过本次采样，避免积压过期画面。打开麦克风后，每秒发送一帧和对应的真实音频。暂停时停发，退出后关闭媒体轨道。手动和回放模式不建立推理连接。
 - MiniCPM-o 5.5 在创建会话时固定指令和工具。模型通过画面顶部的目标提示和水果上的随机编号调用 `slice_fruit(id)`。页面不发送坐标或水果清单。启用麦克风时还会声明 `set_target(fruit)`，字符串参数可表示水果名、颜色或组合条件。客户端只在检测到近期麦克风输入时接受换目标请求。换目标保留连接和计时，下一帧发送前拒绝旧出刀请求。
 - 每颗水果使用本局唯一的随机编号。客户端按 `call_id` 去重，出刀前校验编号、可见性和当前目标。不匹配时返回 `wrong_target`，保留水果和原有分数。参见[仓库协议](../../../../docs/serving/realtime_duplex_api.md#minicpm-o-55)。
 - 语音指挥时，客户端根据麦克风活动在画面顶部显示“听口令”和“确认口令”。未检测到句尾时会拒绝提前猜测的目标。初始监听阶段仍允许调用工具，目标确认后通过 `session.update` 临时开放语音输出，收到回答结束事件或经过三个输入单元后恢复监听。环境噪声和识别错误仍可能影响换目标，请以游戏顶部显示为准。

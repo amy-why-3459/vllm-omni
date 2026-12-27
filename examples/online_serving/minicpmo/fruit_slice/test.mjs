@@ -173,7 +173,9 @@ test('tools are fixed at creation, validate arguments and settle only once', () 
   assert.equal(config.tools[0].name,'slice_fruit')
   assert.equal(config.tools.length,1)
   assert.equal(config.extra_body.slot_protocol,true)
-  assert.equal(config.extra_body.force_listen_count, ROUND)
+  assert.equal(config.extra_body.force_listen_count, 3 * ROUND)
+  assert.equal(config.extra_body.clock, 'input')
+  assert(!('unit_receipts' in config.extra_body))
   assert(config.instructions.includes('只切苹果'))
   const item = {type:'function_call',call_id:'fc_1',name:'slice_fruit',arguments:'{"id":7}'}
   assert.equal(parseCall(item),7)
@@ -300,6 +302,36 @@ test('PCM voice chunks queue in order and interrupted audio is never acknowledge
   assert.deepEqual(acks.map(m=>m.played_ms),[500,1000])
   assert.equal(nodes[2].stopped,true)
   assert.equal(nodes[2].onended,null)
+})
+
+test('silent play waits for the matching receipt and samples the latest board', () => {
+  const sent = []
+  const player = new RealtimePlayer({task:'只切西瓜', snapshot:task=>task})
+  player.inputClock = true
+  player.socket = {bufferedAmount:0}
+  player.send = event => sent.push(event)
+  player.observe()
+  player.changeTask('只切苹果')
+  player.observe()
+  assert(player.awaitingFrame)
+  player.receive({type:'input_audio_buffer.processed', input_index:1})
+  player.observe()
+  player.receive({type:'input_audio_buffer.processed', input_index:1})
+  player.observe()
+  player.pause(true)
+  player.receive({type:'input_audio_buffer.processed', input_index:2})
+  player.observe()
+  player.pause(false)
+  player.observe()
+  assert.deepEqual(sent.map(e=>[e.audio_end_ms, e.video_frames[0]]),
+    [[1000,'只切西瓜'],[2000,'只切苹果'],[3000,'只切苹果']])
+  assert(sent.every(e=>Buffer.from(e.audio,'base64').equals(Buffer.alloc(32000))))
+  for (const speak of [false,true]) {
+    const options = sessionConfig('model','只切苹果',true,speak).extra_body
+    assert.equal(options.force_listen_count, ROUND)
+    assert.equal(options.unit_receipts, true)
+    assert(!('clock' in options))
+  }
 })
 
 test('the observation contains only a JPEG and one second of mono PCM', () => {

@@ -4,6 +4,11 @@
 import {ROUND} from './engine.mjs'
 import {fruitNames, colorNames, taskFor, targetFor} from './targets.mjs'
 
+// Only synthetic silence can advance faster than the microphone clock.
+const VISION_FPS = 3
+const silence = new Int16Array(16000)
+const silentAudio = pcm64(silence)
+
 const tool = {
   type: 'function', name: 'slice_fruit',
   description: '按最新目标核对水果种类或果皮颜色，读取匹配水果中央的编号。没有目标时不调用。',
@@ -25,6 +30,7 @@ const targetTool = {
 }
 
 export function sessionConfig(model, task, mic = false, speak = false) {
+  const realtime = mic || speak
   return {
     model, modalities: speak ? ['text','audio'] : ['text'], temperature: 0,
     instructions: '你正在实时玩切水果。当前任务：' + (task || '等待指定水果或颜色') + '。'
@@ -36,7 +42,8 @@ export function sessionConfig(model, task, mic = false, speak = false) {
     overlap_policy: 'listen_only', playback_commit_policy: 'ack_only',
     audio: {input: {sample_rate_hz: 16000}},
     tools: mic ? [tool, targetTool] : [tool], extra_body: {
-      auto_response: true, force_listen_count: ROUND, unit_receipts: true,
+      auto_response: true, force_listen_count: ROUND * (realtime ? 1 : VISION_FPS),
+      ...(realtime ? {unit_receipts: true} : {clock: 'input'}),
       ls_speak_threshold: speak ? .3 : 1,
       slot_protocol: true, sliding_window_mode: 'off', listening_budget: 64, speaking_budget: 48,
     },
@@ -129,7 +136,9 @@ export class RealtimePlayer {
       url.searchParams.set('autostart', '0')
       const socket = this.socket = new WebSocket(url)
       this.timeout = setTimeout(() => this.fail('连接超时，请确认模型服务已就绪'), 18000)
-      socket.onopen = () => this.send({type: 'session.update', session: sessionConfig(this.model, this.task, mic, !!this.playback)})
+      const session = sessionConfig(this.model, this.task, mic, !!this.playback)
+      this.inputClock = session.extra_body.clock === 'input'
+      socket.onopen = () => this.send({type: 'session.update', session})
       socket.onmessage = e => {
         try { this.receive(JSON.parse(e.data)) }
         catch (error) { this.fail('处理模型消息失败：' + error.message) }
@@ -174,9 +183,11 @@ export class RealtimePlayer {
   }
 
   observe() {
-    if (this.closed || this.paused) return
+    // Skip a tick when inference runs long. The next tick captures a fresh
+    // board instead of queueing old frames behind an unfinished tool call.
+    if (this.closed || this.paused || this.framePending) return
     if (this.socket.bufferedAmount > 1e6) { this.fail('模型连接拥堵，请检查网络后重试。'); return }
-    const pcm = new Int16Array(16000)
+    const pcm = this.audio.length ? new Int16Array(16000) : silence
     const count = Math.min(10, this.audio.length)
     for (let i = 0; i < count; i++) pcm.set(this.audio.shift(), (10 - count + i) * 1600)
     // Recent microphone activity authorizes a voice change. It never switches
@@ -197,9 +208,10 @@ export class RealtimePlayer {
     }
     const goal = this.voiceUntil ? (this.speaking ? '听口令' : '确认口令') : this.task
     this.awaitingFrame = false
+    this.framePending = this.inputClock
     this.send({
       type: 'input_audio_buffer.append', format: 'pcm16', sample_rate_hz: 16000,
-      audio: pcm64(pcm), duration_ms: 1000, audio_end_ms: ++this.seq * 1000,
+      audio: count ? pcm64(pcm) : silentAudio, duration_ms: 1000, audio_end_ms: ++this.seq * 1000,
       video_frames: [this.snapshot(goal)],
     })
   }
@@ -211,8 +223,10 @@ export class RealtimePlayer {
       clearTimeout(this.timeout)
       this.ready = true
       this.onReady()
-      this.timer = setInterval(() => this.observe(), 1000)
+      this.timer = setInterval(() => this.observe(), this.inputClock ? 1000 / VISION_FPS : 1000)
     }
+    if (e.type === 'input_audio_buffer.processed' && e.input_index === this.seq)
+      this.framePending = false
     if (!this.paused && e.type === 'response.output_audio.delta' && e.delta) {
       this.replyId = e.response_id
       this.playback?.push(e, ack => this.send(ack))
