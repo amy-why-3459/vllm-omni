@@ -1,5 +1,5 @@
 # Two large-memory CUDA GPUs. Set VLLM_OMNI_MINICPMO_5_5_SESSION_MODE=turn for chat/TTS.
-# Duplex defaults to 8 sessions. Set VLLM_OMNI_MINICPMO_5_5_DUPLEX_SESSIONS=32 for larger batches.
+# Duplex serves up to 32 sessions with the same graph and speech settings at every load.
 session_mode: ${oc.env:VLLM_OMNI_MINICPMO_5_5_SESSION_MODE,duplex}
 pipeline: ${modes.${session_mode}.pipeline}
 cuda_mps: ${modes.${session_mode}.cuda_mps}
@@ -9,7 +9,7 @@ enable_prefix_caching: false
 dtype: bfloat16
 
 duplex_session:
-  max_sessions: ${modes.${session_mode}.max_sessions}
+  max_sessions: 32
   collect_stats: true
   max_pending_output_bytes_per_session: 8388608
 
@@ -81,61 +81,24 @@ transport_defaults: &transport
   connector_get_max_wait_first_chunk: 3000
   connector_get_max_wait: 300
 
-# Keep stage capacity, graph sizes and speech cadence in sync.
-duplex_profile: ${duplex_profiles.${oc.env:VLLM_OMNI_MINICPMO_5_5_DUPLEX_SESSIONS,8}}
-duplex_profiles:
-  "32":
-    max_sessions: 32
-    capture_sizes: [1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 28, 32]
-    connector_options:
-      <<: *transport
-      codec_chunk_frames: 13
-    thinker_options: &duplex_thinker
-      minicpmo_duplex_split_prefill_decode: true
-      minicpmo_duplex_vision_graphs: true
-      minicpmo_duplex_prefill_graphs: true
-      minicpmo_duplex_early_cpu_preprocessing: true
-      minicpmo_duplex_max_prefill_admissions: 1
-    vocoder_options: &duplex_vocoder
-      tts_silence_prefix: true
-      tts_stream_block_frames: 13
-      tts_flow_steps: 3
-      tts_flow_fp16: true
-      tts_hift_fp16: true
-      tts_cache_setup: true
-      tts_causal_cuda_graphs: true
-      tts_warmup_variable_chunks: true
-
-  "8":
-    max_sessions: 8
-    capture_sizes: [1, 2, 3, 4, 5, 6, 7, 8]
-    connector_options:
-      <<: *transport
-      codec_first_chunk_frames: 13
-      codec_chunk_frames: 25
-    thinker_options:
-      <<: *duplex_thinker
-      minicpmo_duplex_sampling_graphs: true
-    vocoder_options:
-      <<: *duplex_vocoder
-      tts_first_flush_min: 8
-
 modes:
   duplex:
     pipeline: minicpmo_5_5_audio
     cuda_mps: false
-    max_sessions: ${duplex_profile.max_sessions}
-    connector_options: ${duplex_profile.connector_options}
+    connector_options:
+      <<: *transport
+      codec_first_chunk_frames: 13
+      codec_chunk_frames: 25
     thinker:
       <<: *thinker
-      max_num_seqs: ${duplex_profile.max_sessions}
+      max_num_seqs: ${duplex_session.max_sessions}
       max_model_len: 98304
       gpu_memory_utilization: 0.86
       compilation_config:
         mode: 0
         custom_ops: [all]
         cudagraph_mode: FULL_DECODE_ONLY
-        cudagraph_capture_sizes: ${duplex_profile.capture_sizes}
+        cudagraph_capture_sizes: [1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 28, 32]
       default_sampling_params:
         temperature: 0.7
         top_p: 0.8
@@ -143,7 +106,13 @@ modes:
         max_tokens: 20
         repetition_penalty: 1.05
         detokenize: true
-      additional_config: ${duplex_profile.thinker_options}
+      additional_config:
+        minicpmo_duplex_split_prefill_decode: true
+        minicpmo_duplex_vision_graphs: true
+        minicpmo_duplex_prefill_graphs: true
+        minicpmo_duplex_sampling_graphs: true
+        minicpmo_duplex_early_cpu_preprocessing: true
+        minicpmo_duplex_max_prefill_admissions: 1
       hf_overrides:
         duplex_audio_encoder_cuda_graph_batch_sizes: [1, 2]
         duplex_overlap_encoders: true
@@ -165,7 +134,7 @@ modes:
             mrope_section: null
         duplex_talker_nonterminal_graph: true
         duplex_talker_backbone_graph: true
-      max_num_seqs: ${duplex_profile.max_sessions}
+      max_num_seqs: ${duplex_session.max_sessions}
       gpu_memory_utilization: 0.25
       devices: '1'
       default_sampling_params:
@@ -180,15 +149,23 @@ modes:
         stop_token_ids: [1]
     code2wav:
       <<: *code2wav
-      additional_config: ${duplex_profile.vocoder_options}
-      max_num_seqs: ${duplex_profile.max_sessions}
+      additional_config:
+        tts_silence_prefix: true
+        tts_stream_block_frames: 13
+        tts_first_flush_min: 8
+        tts_flow_steps: 3
+        tts_flow_fp16: true
+        tts_hift_fp16: true
+        tts_cache_setup: true
+        tts_causal_cuda_graphs: true
+        tts_warmup_variable_chunks: true
+      max_num_seqs: ${duplex_session.max_sessions}
       gpu_memory_utilization: 0.58
       devices: '1'
 
   turn:
     pipeline: minicpmo_5_5_turn
     cuda_mps: true
-    max_sessions: 8  # Unused in turn mode.
     connector_options:
       <<: *transport
       codec_chunk_frames: 50

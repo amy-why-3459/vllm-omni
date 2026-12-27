@@ -25,7 +25,6 @@ pytestmark = [pytest.mark.core_model, pytest.mark.cpu]
 def test_default_pipeline(monkeypatch, mode):
     from vllm_omni.config.config_factory import StageConfigFactory
 
-    monkeypatch.delenv("VLLM_OMNI_MINICPMO_5_5_DUPLEX_SESSIONS", raising=False)
     key = "VLLM_OMNI_MINICPMO_5_5_SESSION_MODE"
     if mode is None:
         monkeypatch.delenv(key, raising=False)
@@ -51,7 +50,7 @@ def test_default_pipeline(monkeypatch, mode):
     stages = merge_pipeline_deploy(pipeline, deploy)
     assert len(stages) == 3
     assert all(stage.session_mode == mode for stage in stages)
-    assert stages[0].yaml_engine_args["max_num_seqs"] == (64 if mode == "turn" else 8)
+    assert all(stage.yaml_engine_args["max_num_seqs"] == (64 if mode == "turn" else 32) for stage in stages)
     assert deploy.stages[2].num_replicas == (2 if mode == "turn" else 1)
     assert stages[0].yaml_engine_args["dtype"] == "bfloat16"
     assert stages[0].yaml_engine_args["enable_flashinfer_autotune"] is True
@@ -73,7 +72,7 @@ def test_default_pipeline(monkeypatch, mode):
         assert extra["token2wav_cfg_rate"] == 0.25
     else:
         assert graphs["cudagraph_mode"] == "FULL_DECODE_ONLY"
-        assert deploy.duplex_session.max_sessions == 8
+        assert deploy.duplex_session.max_sessions == 32
         assert stages[2].yaml_engine_args["additional_config"]["tts_flow_steps"] == 3
         assert stages[0].yaml_engine_args["additional_config"]["minicpmo_duplex_prefill_graphs"]
 
@@ -775,53 +774,35 @@ def test_duplex_sampler_uses_session_policy_in_batch_order():
     assert actual == [(p.temperature, p.top_k, p.top_p) for p in policies]
 
 
-@pytest.mark.parametrize("sessions", [None, 8, 32])
-def test_duplex_profiles_preserve_encoder_and_model_settings(monkeypatch, sessions):
+def test_duplex_deployment_shares_graphs_and_speech_settings(monkeypatch):
     from vllm_omni.config.omni_config import VllmOmniConfig
     from vllm_omni.engine.stage_init_utils import _project_omni_stage_engine_args
 
     monkeypatch.delenv("VLLM_OMNI_MINICPMO_5_5_SESSION_MODE", raising=False)
-    key = "VLLM_OMNI_MINICPMO_5_5_DUPLEX_SESSIONS"
-    if sessions is None:
-        monkeypatch.delenv(key, raising=False)
-    else:
-        monkeypatch.setenv(key, str(sessions))
-    concurrency = sessions or 8
     pipeline = OMNI_PIPELINES["minicpmo_5_5_audio"]
     path = get_deploy_config_path("minicpmo_5_5.yaml")
     deploy = load_deploy_config(path)
     structured = VllmOmniConfig.from_pipeline_config(pipeline, deploy_config_path=path)
     actual = [_project_omni_stage_engine_args(structured.stage_by_id(i)) for i in range(3)]
-    assert deploy.duplex_session.max_sessions == concurrency
-    assert all(s["max_num_seqs"] == concurrency for s in actual)
+    assert deploy.duplex_session.max_sessions == 32
+    assert all(s["max_num_seqs"] == s["duplex_max_sessions"] == deploy.duplex_session.max_sessions for s in actual)
     sizes = actual[0]["compilation_config"].cudagraph_capture_sizes
-    assert sizes == list(range(1, 9)) + ([12, 16, 20, 24, 28, 32] if concurrency == 32 else [])
+    assert sizes == [1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 28, 32]
     opts = actual[0]["additional_config"]
     assert all(
         opts[f"minicpmo_duplex_{key}"]
         for key in ("split_prefill_decode", "early_cpu_preprocessing", "vision_graphs", "prefill_graphs")
     )
     assert opts["minicpmo_duplex_max_prefill_admissions"] == 1
-    assert opts.get("minicpmo_duplex_sampling_graphs", False) == (concurrency == 8)
+    assert opts["minicpmo_duplex_sampling_graphs"] is True
     assert actual[0]["hf_overrides"]["duplex_audio_encoder_cuda_graph_batch_sizes"] == [1, 2]
     assert not actual[0].get("quantization")
-    assert actual[1]["speculative_config"]["num_speculative_tokens"] == 12
     vocoder = actual[2]["additional_config"]
-    assert vocoder["tts_stream_block_frames"] == 13
-    assert vocoder.get("tts_first_flush_min", 10) == (8 if concurrency == 8 else 10)
     codec = deploy.connectors["connector_of_shared_memory"]["extra"]
-    assert codec.get("codec_first_chunk_frames", codec["codec_chunk_frames"]) == 13
-    assert codec["codec_chunk_frames"] == (25 if concurrency == 8 else 13)
-
-
-def test_duplex_capacity_does_not_change_turn_deployment(monkeypatch):
-    path = get_deploy_config_path("minicpmo_5_5.yaml")
-    monkeypatch.setenv("VLLM_OMNI_MINICPMO_5_5_SESSION_MODE", "turn")
-    key = "VLLM_OMNI_MINICPMO_5_5_DUPLEX_SESSIONS"
-    monkeypatch.delenv(key, raising=False)
-    turn = load_deploy_config(path)
-    monkeypatch.setenv(key, "32")
-    assert load_deploy_config(path) == turn
+    block = 1 + actual[1]["speculative_config"]["num_speculative_tokens"]
+    assert codec["codec_first_chunk_frames"] == vocoder["tts_stream_block_frames"] == block == 13
+    assert codec["codec_chunk_frames"] == 25
+    assert vocoder["tts_first_flush_min"] == 8
 
 
 def test_sampling_graph_keeps_policy_history_and_draw_order():

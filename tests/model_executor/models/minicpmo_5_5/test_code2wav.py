@@ -348,7 +348,7 @@ def test_causal_partial_units_keep_lookahead_and_one_second_cadence():
     assert state is not None and not state.token2wav.pending
 
 
-def test_only_opening_unit_overlaps_talker_in_interactive_profile():
+def test_only_opening_unit_overlaps_talker_with_first_chunk_override():
     from vllm_omni.model_executor.stage_input_processors.minicpmo_5_5 import tts2code2wav
 
     manager = SimpleNamespace(

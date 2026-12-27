@@ -550,17 +550,13 @@ Set `MODEL_PATH` to a checkpoint with
 `text_model_type="qwen3_5_moe_text"`. The default deployment uses two
 large-memory CUDA GPUs with BF16 support. In duplex mode the
 Thinker runs on GPU 0 and the Talker and causal vocoder share GPU 1.
-It accepts up to eight simultaneous sessions by default.
+The same deployment serves up to 32 simultaneous sessions. Small and
+large batches share the same speech chunking and sampling settings.
 
 ```bash
 vllm-omni serve "$MODEL_PATH" --omni --trust-remote-code --port 8099 \
     --deploy-config vllm_omni/deploy/minicpmo_5_5.yaml
 ```
-
-Set `VLLM_OMNI_MINICPMO_5_5_DUPLEX_SESSIONS=32` before starting the same
-command to serve up to 32 sessions. The supported values are `8` and `32`.
-This setting selects the stage capacities, CUDA graph sizes and speech
-chunking policy together at startup. It does not change turn mode.
 
 In the [client example](#open-a-session), pass the served model name to
 `DuplexClient` and request `("text", "audio")` for speech or `("text",)`
@@ -646,12 +642,12 @@ unit in a turn. The Talker can stop early on the first or last unit.
 It carries the attention cache across units and applies the codec
 repetition penalty only within the current unit.
 
-The vocoder keeps three codes of lookahead per turn. The eight-session
-configuration can start synthesis after the first 13 codes of a turn,
-then submits whole units. The 32-session configuration can split each
-full unit into blocks of 13 and 12 codes. A short first unit may wait
-for more codes. The vocoder left-pads nonempty intermediate blocks to
-their target duration and flushes the final waveform without padding.
+The vocoder keeps three codes of lookahead per turn. It can start
+synthesis after the first 13 codes while the Talker generates the rest
+of the opening unit. The connector then submits whole units at every
+concurrency level. A short opening unit may wait for more codes. The
+vocoder left-pads nonempty intermediate blocks to their target duration
+and flushes the final waveform without padding.
 Stage 2 enables the three-code silence prefix and turn-start smoothing
 by default. For checkpoints trained with the earlier empty-buffer policy,
 set `additional_config.tts_silence_prefix` to `false` on that stage.
