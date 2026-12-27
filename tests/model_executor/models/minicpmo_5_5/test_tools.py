@@ -41,7 +41,7 @@ def test_spoken_only_handoff():
 
 @pytest.mark.parametrize("first,spoken,budget", [(1, [1], 3), (2, [2, 4, 3], 2)])
 def test_tool_unit_boundaries(first, spoken, budget):
-    decoder = SlotDecoder(5, 6, 7, 8, frozenset({9}))
+    decoder = SlotDecoder(5, 6, 7, 8, frozenset({9}), tool_end=12, non_spoken_eos=9)
     sampler = SimpleNamespace(listen=1, chunk_eos=3, turn_eos=4)
     opts = DuplexOptions(temperature=0.0, listening_budget=3, speaking_budget=2)
 
@@ -171,3 +171,31 @@ def test_two_calls_in_listen_unit_published_once_and_no_private_text():
     assert results[-1]["is_listen"]
     assert "private" not in str(results)
     assert not list(plugin.data_plane.project_output(output))
+
+
+@pytest.mark.parametrize("first", [1, 2])
+def test_atomic_tool_slot(first):
+    tokens = {
+        "</ai_spoken_slot>": 5,
+        "<ai_non_spoken_slot>": 6,
+        "</ai_non_spoken_slot>": 7,
+        "<|non_spoken_budget_reached|>": 8,
+        "<|no_action|>": 9,
+        "<|non_spoken_eos|>": 10,
+        "<|non_spoken_abort|>": 11,
+        "</tool_call>": 12,
+    }
+    decoder = SlotDecoder.from_tokenizer(SimpleNamespace(convert_tokens_to_ids=tokens.__getitem__))
+    sampler = SimpleNamespace(listen=1, chunk_eos=3, turn_eos=4)
+
+    def draw(ids, options):
+        return decoder.sample(torch.arange(14), ids, sampler, options, None)
+
+    normal = DuplexOptions(temperature=0.0)
+    prefix = [first, 5, 6, 13]
+    assert draw(prefix + [12], normal) == 13
+    single = DuplexOptions(temperature=0.0, single_tool_call_per_unit=True)
+    assert draw(prefix, single) == 13
+    assert draw(prefix + [12], single) == 10
+    assert draw(prefix + [12, 10], single) == 7
+    assert draw(prefix + [12], single.model_copy(update={"listening_budget": 2, "speaking_budget": 2})) == 10

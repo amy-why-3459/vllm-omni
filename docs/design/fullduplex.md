@@ -2849,6 +2849,13 @@ the declared schema before the session publishes the call. The next
 accepted observation carries queued tool events after the user input
 slots. `reconcile_submitted_runtime` removes only the events in that append.
 
+Set `extra_body.single_tool_call_per_unit` to `true` for clients that need
+to observe the result of one action before choosing another. The Thinker
+ends the non-spoken slot after the first `</tool_call>` in each input
+unit. A partial call can continue in the next unit. This option defaults
+to `false`. The client still needs to match results by call ID and wait
+for a fresh observation before executing the next action.
+
 The Thinker maps each frame grid to three Canvas M-RoPE axes and carries
 the position delta into decode. During preprocessing it stores the
 scheduled positions in each request's buffer. The native runner consumes

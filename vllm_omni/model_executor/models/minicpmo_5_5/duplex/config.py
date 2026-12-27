@@ -22,6 +22,8 @@ class DuplexOptions(BaseModel):
     ls_decision_mode: Literal["binary", "binary_sample"] = "binary"
     ls_speak_threshold: float = Field(0.3, ge=0, le=1)
     slot_protocol: bool = True
+    # Feedback-dependent clients can close the action slot after one complete call.
+    single_tool_call_per_unit: bool = False
     listening_budget: int = Field(45, ge=1, le=512)
     speaking_budget: int = Field(25, ge=1, le=512)
 
