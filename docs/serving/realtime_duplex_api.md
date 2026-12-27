@@ -558,6 +558,11 @@ vllm-omni serve "$MODEL_PATH" --omni --trust-remote-code --port 8099 \
     --deploy-config vllm_omni/deploy/minicpmo_5_5.yaml
 ```
 
+For text and tool output on one large-memory CUDA GPU, use
+`--deploy-config examples/online_serving/minicpmo/fruit_slice/thinker.yaml`.
+This profile selects `minicpmo_5_5_thinker_only`, retains audio and video
+input, and skips the Talker and vocoder. Request only `("text",)`.
+
 In the [client example](#open-a-session), pass the served model name to
 `DuplexClient` and request `("text", "audio")` for speech or `("text",)`
 for text. Send 16 kHz audio in

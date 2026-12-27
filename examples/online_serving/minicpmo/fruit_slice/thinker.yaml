@@ -1,5 +1,5 @@
 # Single-GPU Thinker for visual tool calls on a large FA3-capable GPU.
-pipeline: minicpmo_5_5
+pipeline: minicpmo_5_5_thinker_only
 async_chunk: false
 session_mode: duplex
 duplex_session:
@@ -9,21 +9,24 @@ enable_prefix_caching: false
 dtype: bfloat16
 stages:
   - stage_id: 0
-    max_num_seqs: 2
+    max_num_seqs: ${duplex_session.max_sessions}
     max_model_len: 24576
-    enable_flashinfer_autotune: false
+    enable_flashinfer_autotune: true
     max_num_batched_tokens: 8192
     gpu_memory_utilization: 0.86
+    # Limit KV allocation for two bounded game sessions.
+    kv_cache_memory_bytes: 8589934592
     enforce_eager: false
     compilation_config:
       mode: 0
       custom_ops: [all]
       cudagraph_mode: FULL_DECODE_ONLY
-      cudagraph_capture_sizes: [1, 2]
+      decode_cudagraph_capture_request_sizes: [1, 2]
     async_scheduling: false
     mamba_ssm_cache_dtype: float32
     tensor_parallel_size: 1
     mm_encoder_tp_mode: data
+    renderer_num_workers: 1
     attention_config:
       flash_attn_version: 3
     devices: '0'
@@ -34,6 +37,15 @@ stages:
       minicpmo_duplex_split_prefill_decode: true
       minicpmo_duplex_vision_graphs: true
       minicpmo_duplex_prefill_graphs: true
+      minicpmo_duplex_early_cpu_preprocessing: true
+      minicpmo_duplex_max_prefill_admissions: 1
+    hf_overrides:
+      duplex_audio_encoder_cuda_graph_batch_sizes: [1, 2]
+      duplex_overlap_encoders: true
+      duplex_incremental_fbank: true
+      duplex_audio_encoder_pinned_h2d: true
+      duplex_scaled_jpeg: true
+      duplex_cache_silent_prefix: true
     default_sampling_params:
       temperature: 0.0
       max_tokens: 24

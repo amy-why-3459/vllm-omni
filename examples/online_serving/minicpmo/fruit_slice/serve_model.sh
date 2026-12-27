@@ -10,7 +10,7 @@ FRUIT_ROOT="$(cd "$here/../../../.." && pwd)"
 export FRUIT_ROOT
 case "${FRUIT_AUDIO:-0}" in
     0) gpus=1; export FRUIT_PROFILE="$here/thinker.yaml" ;;
-    1) gpus=2; export FRUIT_PROFILE="$FRUIT_ROOT/vllm_omni/deploy/minicpmo_5_5_audio_low_latency.yaml" ;;
+    1) gpus=2; export FRUIT_PROFILE="$FRUIT_ROOT/vllm_omni/deploy/minicpmo_5_5.yaml" ;;
     *) echo "FRUIT_AUDIO must be 0 or 1" >&2; exit 2 ;;
 esac
 if [[ -n "${FRUIT_MODEL_STATE:-}" ]]; then echo "queued $$" > "$FRUIT_MODEL_STATE"; fi
@@ -20,6 +20,7 @@ exec gpu run --gpus "$gpus" --note "MiniCPM-o 5.5 fruit Slice" "$@" -- bash -lc 
     cvd="${CUDA_VISIBLE_DEVICES:?}"
     source "$FRUIT_ENV_SCRIPT" || exit 1
     export CUDA_VISIBLE_DEVICES="$cvd"
+    export VLLM_OMNI_MINICPMO_5_5_SESSION_MODE=duplex
     if [[ -n "${FRUIT_MODEL_STATE:-}" ]]; then echo "loading $$" > "$FRUIT_MODEL_STATE"; fi
     cd "$FRUIT_ROOT" || exit 1
     export VLLM_NO_USAGE_STATS=1

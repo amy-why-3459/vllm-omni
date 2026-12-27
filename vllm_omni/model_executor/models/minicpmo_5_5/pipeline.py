@@ -44,6 +44,15 @@ MINICPMO_5_5_PIPELINE = PipelineConfig(
 )
 
 
+# Explicit deployments can use Stage 0 alone without affecting checkpoint
+# discovery, which selects the full speech pipeline for the session mode.
+MINICPMO_5_5_THINKER_ONLY_PIPELINE = replace(
+    MINICPMO_5_5_PIPELINE,
+    model_type="minicpmo_5_5_thinker_only",
+    hf_architectures=(),
+    default_deploy_config_name=None,
+)
+
 MINICPMO_5_5_AUDIO_PIPELINE = replace(
     MINICPMO_5_5_PIPELINE,
     model_type="minicpmo_5_5_audio",

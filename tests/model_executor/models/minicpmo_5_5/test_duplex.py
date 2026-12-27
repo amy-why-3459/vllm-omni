@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -75,6 +76,27 @@ def test_default_pipeline(monkeypatch, mode):
         assert deploy.duplex_session.max_sessions == 32
         assert stages[2].yaml_engine_args["additional_config"]["tts_flow_steps"] == 3
         assert stages[0].yaml_engine_args["additional_config"]["minicpmo_duplex_prefill_graphs"]
+
+
+def test_fruit_game_uses_only_the_duplex_thinker(monkeypatch):
+    # The default model resolver also supports turn-based three-stage serving.
+    # An explicit game profile must stay on one device in either environment.
+    monkeypatch.setenv("VLLM_OMNI_MINICPMO_5_5_SESSION_MODE", "turn")
+    root = Path(__file__).resolve().parents[4]
+    deploy = load_deploy_config(root / "examples/online_serving/minicpmo/fruit_slice/thinker.yaml")
+    pipeline = resolve_pipeline_config(deploy.pipeline)
+    assert pipeline is not None and pipeline.duplex_plugin
+    assert not pipeline.hf_architectures
+    (thinker,) = merge_pipeline_deploy(pipeline, deploy)
+    assert thinker.stage_id == 0 and thinker.session_mode == "duplex"
+    assert thinker.yaml_runtime["devices"] == "0"
+    args = thinker.yaml_engine_args
+    assert not args["has_downstream_stages"]
+    assert not args["async_chunk"]
+    assert args["max_num_seqs"] == deploy.duplex_session.max_sessions
+    assert args["additional_config"]["minicpmo_duplex_early_cpu_preprocessing"]
+    assert args["hf_overrides"]["duplex_overlap_encoders"]
+    assert args["hf_overrides"]["duplex_cache_silent_prefix"]
 
 
 def test_canvas_chunked_prefill_and_decode():

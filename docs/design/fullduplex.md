@@ -2835,6 +2835,10 @@ The [default deployment](../serving/realtime_duplex_api.md#minicpm-o-55)
 uses `minicpmo_5_5.yaml` for both session modes. It selects the pipeline,
 connectors and stage placement at startup. The default `duplex` mode
 reuses the MiniCPM-o 4.5 transport and session lifecycle.
+An explicit `minicpmo_5_5_thinker_only` deployment runs only Stage 0
+for duplex text and tool output. It accepts audio and video and has no
+downstream speech stages. Checkpoint discovery still selects the full pipeline.
+
 `MiniCPMO55DuplexPlugin.plan_append` reserves tokens for each unsliced
 frame grid and, when `slot_protocol` is enabled, for the slot boundaries
 that Stage 0 inserts. Consecutive frames share one video slot. Without
