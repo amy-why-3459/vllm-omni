@@ -28,6 +28,7 @@ class _TurnState(BatchedToken2WavState):
     pending: tuple[int, ...] = ()
     flushed: bool = False
     mel_floor: int = 0
+    partial_frames: int = 0
 
 
 class CausalVocoder:
@@ -35,6 +36,8 @@ class CausalVocoder:
 
     _setup = None
     _cache_setup = False
+    _stream_block_frames = CODES_PER_SECOND
+    _first_flush_min = FIRST_FLUSH_MIN
 
     def __init__(
         self,
@@ -47,9 +50,20 @@ class CausalVocoder:
         cuda_graphs: bool = False,
         hift_fp16: bool = False,
         warmup_variable_chunks: bool = False,
+        stream_block_frames: int = CODES_PER_SECOND,
+        first_flush_min: int = FIRST_FLUSH_MIN,
     ):
         if not 1 <= flow_steps <= 16:
             raise ValueError("The causal Flow solver supports 1 to 16 steps.")
+        if not 13 <= stream_block_frames <= CODES_PER_SECOND:
+            raise ValueError("Expected a causal block of 13 to 25 frames")
+        # Three codes are needed for Flow lookahead. HiFT retains the next
+        # eight mel frames (four codes), so at least eight codes are needed
+        # for a nonempty first waveform with this checkpoint.
+        if not 8 <= first_flush_min <= stream_block_frames:
+            raise ValueError("First flush must cover the causal delay and fit in a streaming block")
+        self._first_flush_min = first_flush_min
+        self._stream_block_frames = stream_block_frames
         self._cache_setup = cache_setup
         try:
             from stepaudio2 import Token2wav
@@ -84,7 +98,7 @@ class CausalVocoder:
         # mel frames, so the final length is independent of the first one.
         tails = range(CODES_PER_SECOND) if variable_chunks else (0,)
         for tail in tails:
-            first = max(FIRST_FLUSH_MIN, block - tail)
+            first = max(self._first_flush_min, block - tail)
             for _ in range(3):
                 self._start_turn(decoder, reference)
                 pending = [SILENCE_CODE] * first
@@ -94,6 +108,15 @@ class CausalVocoder:
                     self._render(decoder, pending, True, False)
                 pending.extend([SILENCE_CODE] * tail)
                 self._render(decoder, pending, True, True)
+        if self._stream_block_frames < CODES_PER_SECOND:
+            # Prime both halves of a unit with the real rolling history.
+            for _ in range(3):
+                self._start_turn(decoder, reference)
+                pending = [SILENCE_CODE] * lookahead
+                for i in range(4):
+                    for n in (self._stream_block_frames, CODES_PER_SECOND - self._stream_block_frames):
+                        pending.extend([SILENCE_CODE] * n)
+                        self._render(decoder, pending, i > 0 or n != self._stream_block_frames, False, unit_frames=n)
         self.evict_prompt("", reference)
 
     def _size_solver_workspace(self) -> None:
@@ -150,7 +173,14 @@ class CausalVocoder:
             flushed = previous.flushed
 
         pending.extend(item.tokens.tolist())
-        audio = self._render(decoder, pending, flushed, item.last_chunk)
+        partial = 0
+        unit_frames = CODES_PER_SECOND
+        if self._stream_block_frames < CODES_PER_SECOND:
+            if item.previous is not None and previous.partial_frames:
+                unit_frames -= previous.partial_frames
+            elif not item.last_chunk and not item.tts_is_last_chunk and len(item.tokens) == self._stream_block_frames:
+                partial = unit_frames = self._stream_block_frames
+        audio = self._render(decoder, pending, flushed, item.last_chunk, unit_frames=unit_frames)
         if not item.last_chunk:
             self._isolate_flow_cache(decoder)
         state = _TurnState(
@@ -159,6 +189,7 @@ class CausalVocoder:
             pending=tuple(pending),
             flushed=flushed or bool(audio.numel()),
             mel_floor=decoder.prefix_mel_floor_frames,
+            partial_frames=partial,
         )
         return audio, state
 
@@ -177,10 +208,12 @@ class CausalVocoder:
             ):
                 decoder.stream_cache[key] = value.clone(memory_format=torch.contiguous_format)
 
-    def _render(self, decoder, pending: list[int], flushed: bool, final: bool) -> torch.Tensor:
+    def _render(
+        self, decoder, pending: list[int], flushed: bool, final: bool, *, unit_frames: int = CODES_PER_SECOND
+    ) -> torch.Tensor:
         lookahead = decoder.flow.pre_lookahead_len
-        block = CODES_PER_SECOND + lookahead
-        threshold = block if flushed or final else FIRST_FLUSH_MIN
+        block = unit_frames + lookahead
+        threshold = block if flushed or final else self._first_flush_min
         parts = []
         while len(pending) >= threshold:
             codes = pending[:block]
@@ -194,8 +227,10 @@ class CausalVocoder:
         if not parts:
             return torch.empty(0, dtype=torch.float32)
         audio = torch.cat([torch.as_tensor(wave, dtype=torch.float32).flatten() for wave in parts])
-        if not final and 0 < audio.numel() < SAMPLE_RATE:
-            audio = torch.nn.functional.pad(audio, (SAMPLE_RATE - audio.numel(), 0))
+        # The two streaming blocks together still span exactly one second.
+        target = unit_frames * (SAMPLE_RATE // CODES_PER_SECOND)
+        if not final and 0 < audio.numel() < target:
+            audio = torch.nn.functional.pad(audio, (target - audio.numel(), 0))
         return audio
 
 
@@ -246,6 +281,8 @@ class MiniCPMO55Code2Wav(MiniCPMO45Code2Wav):
                 cuda_graphs=options.get("tts_causal_cuda_graphs", False),
                 hift_fp16=options.get("tts_hift_fp16", False),
                 warmup_variable_chunks=options.get("tts_warmup_variable_chunks", False),
+                stream_block_frames=options.get("tts_stream_block_frames", CODES_PER_SECOND),
+                first_flush_min=options.get("tts_first_flush_min", FIRST_FLUSH_MIN),
             )
 
     def _synthesize(self, items: list[_WorkItem], outputs: list[torch.Tensor]) -> dict[str, _RequestState | None]:

@@ -1,0 +1,44 @@
+# Duplex-only deployment on two large-memory GPUs.
+base_config: minicpmo_5_5.yaml
+connectors:
+  connector_of_shared_memory:
+    extra:
+      codec_chunk_frames: 13
+duplex_session:
+  max_sessions: 32
+  collect_stats: true
+  max_pending_output_bytes_per_session: 8388608
+stages:
+  - stage_id: 0
+    hf_overrides:
+      duplex_audio_encoder_cuda_graph_batch_sizes: [1, 2]
+      duplex_overlap_encoders: true
+      duplex_incremental_fbank: true
+      duplex_audio_encoder_pinned_h2d: true
+      duplex_scaled_jpeg: true
+      duplex_cache_ref_audio: true
+      duplex_cache_silent_prefix: true
+    max_num_seqs: 32
+    compilation_config:
+      mode: 0
+      custom_ops: [all]
+      cudagraph_mode: FULL_DECODE_ONLY
+      cudagraph_capture_sizes: [1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 28, 32]
+  - stage_id: 1
+    speculative_config:
+      method: ngram
+      num_speculative_tokens: 12
+      prompt_lookup_min: 1
+      prompt_lookup_max: 1
+    max_num_seqs: 32
+  - stage_id: 2
+    additional_config:
+      tts_silence_prefix: true
+      tts_stream_block_frames: 13
+      tts_flow_steps: 3
+      tts_flow_fp16: true
+      tts_hift_fp16: true
+      tts_cache_setup: true
+      tts_causal_cuda_graphs: true
+      tts_warmup_variable_chunks: true
+    max_num_seqs: 32

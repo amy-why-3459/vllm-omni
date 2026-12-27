@@ -2875,7 +2875,12 @@ The Thinker enables FlashInfer autotuning on supported GPUs. The first
 startup can take longer while FlashInfer builds and tunes its kernels.
 The default configuration also overlaps the encoders and prepares camera frames
 on the CPU as soon as they arrive. Early preprocessing is limited to TP1.
-The streaming audio encoder uses pinned host transfers. The incremental
+The streaming audio encoder uses pinned host transfers and captures its
+CUDA graphs during model loading, before KV cache sizing. The two optional
+duplex profiles capture batches of one and two and split larger groups
+at replay.
+With vision graphs enabled, repeated camera sizes also reuse a graph for
+bicubic resizing, patch packing and byte normalization. The incremental
 filterbank reuses unchanged STFT frames after a bitwise self-check against
 the checkpoint processor. If that check fails, it recomputes the window.
 For a new accelerator, check the selected MoE kernel and compare response
@@ -2916,8 +2921,33 @@ The `<|tts_pad|>` token is a Talker condition. It travels with its own
 hidden row even when the slot contains no text. A turn end closes the text condition and
 finishes within one codec unit. The Talker retains its KV cache across units
 and starts a fresh repetition window for each unit. The causal vocoder owns
-the lookahead, so the connector forwards only fresh codes. The StepAudio2
-solver can return views into shared scratch buffers. Before serving another
+the lookahead, so the connector forwards only fresh codes. The default
+deployment keeps the whole-unit cadence. Two optional duplex profiles
+verify up to 13 frames per Talker step. The connector can send the
+first 13 codes of a unit to the causal vocoder
+while the Talker generates the rest. A full unit still contains 25 codes
+and spans one second. The vocoder keeps its three lookahead codes across
+the two blocks. Only a confirmed end of speech flushes the remaining
+lookahead. Short units can finish without reaching the first block.
+Changing block boundaries can change the waveform and the measured
+interval between packets. Compare playback deadlines and audio duration
+alongside packet latency.
+
+For fewer vocoder launches at low concurrency, the duplex-only
+`minicpmo_5_5_duplex_interactive.yaml` profile overlaps the first 13 codes
+of a turn with Talker generation, then submits whole units. It allows the
+first flush at eight buffered codes, including the silence prefix. This
+covers the three-code Flow lookahead, four codes of HiFT delay and one
+code of fresh audio. It also replays the Thinker's temperature, top-k,
+top-p and softmax operations in a CUDA graph for repeated policies.
+Random draws and the check for the end of a chunk stay outside the graph.
+
+The `minicpmo_5_5_duplex_32.yaml` profile raises the session and stage
+capacities to 32 and extends the Thinker decode graph sizes. It applies
+the two-block cadence to each unit and retains the ten-code threshold.
+Both profiles use the duplex session mode.
+
+The StepAudio2 solver can return views into shared scratch buffers. Before serving another
 request the vocoder copies any such views into the current turn's state.
 The scratch buffers hold only the configured number of Euler steps.
 The unconfigured solver runs ten steps in FP32. The default duplex

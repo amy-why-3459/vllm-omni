@@ -127,6 +127,7 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         self.thinker = DuplexThinker(vllm_config=vllm_config, prefix=prefix)
         self.make_empty_intermediate_tensors = self.thinker.make_empty_intermediate_tensors
         self._prefill_graphs = None
+        self._sampling_graphs = None
         if mc.session_mode == "turn":
             self.has_preprocess = False
             self.prefer_model_sampler = False
@@ -156,6 +157,8 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         self.prepare_positions_mrv2 = apply_canvas_positions
         self._minicpmo45_duplex_data_plane_helper = helper
         self._minicpmo45_tokenizer_cache = helper.tokenizer
+        if not mc.enforce_eager and vllm_config.additional_config.get("minicpmo_duplex_sampling_graphs", False):
+            self._sampling_graphs = UnitGraphs("text sampling", 4)
         self.unit_sampler = UnitSampler.from_tokenizer(helper.tokenizer)
         self.slot_decoder = SlotDecoder.from_tokenizer(helper.tokenizer)
 
@@ -201,6 +204,9 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
 
     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
         loaded = self.thinker.load_weights(weights)
+        # Reserve the streaming encoder workspace before KV sizing, while
+        # capture cannot race camera uploads from live sessions.
+        self._capture_duplex_audio_graphs()
         return {f"thinker.{name}" for name in loaded}
 
     def preprocess(self, input_ids, input_embeds=None, **kwargs):
@@ -267,6 +273,13 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         sampled = torch.tensor(tokens, dtype=torch.int32, device=logits.device)
         return SamplerOutput(sampled_token_ids=sampled.unsqueeze(-1), logprobs_tensors=None)
 
+    def _minicpmo45_duplex_row_params(self, sampling_metadata, num_rows):
+        # The 5.5 sampler gets its policy from the session, including for
+        # mixed-policy batches. Avoid reading three unused CUDA tensors back
+        # to the host before the first decision of each unit.
+        options = (self._minicpmo45_duplex_state_for_row(i).options for i in range(num_rows))
+        return [(o.temperature, o.top_k, o.top_p) for o in options]
+
     def _sample_minicpmo45_native_duplex_rows_deferred(self, logits, sampling_metadata, **kwargs):
         return None
 
@@ -294,7 +307,7 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
             return sampler.chunk_eos
         slots = astuple(self._duplex_data_plane_helper().slot_ids) if options.slot_protocol else ()
         history = state.generated_tokens
-        token = sampler.text(logits, options, history, slots, generator)
+        token = sampler.text(logits, options, history, slots, generator, self._sampling_graphs)
         if token not in sampler.controls and options.repetition_window_size:
             history.append(token)
             del history[: -options.repetition_window_size]

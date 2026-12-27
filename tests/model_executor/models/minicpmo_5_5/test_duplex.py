@@ -715,3 +715,117 @@ def test_boundary_embeddings_only_cache_reserved_markers(monkeypatch):
     assert runtime._embed_token(3) is runtime._embed_token(3)
     assert runtime._embed_token(4) is not runtime._embed_token(4)
     assert list(runtime._marker_embeddings) == [3]
+
+
+@pytest.mark.parametrize(
+    ("mode", "device", "capture"), [("duplex", "cuda", True), ("turn", "cuda", False), ("duplex", "cpu", False)]
+)
+def test_audio_graph_capture_after_loading_duplex_weights(mode, device, capture):
+    from vllm_omni.model_executor.models.minicpmo_5_5.thinker import MiniCPMO55OmniForConditionalGeneration
+
+    model = MiniCPMO55OmniForConditionalGeneration.__new__(MiniCPMO55OmniForConditionalGeneration)
+    torch.nn.Module.__init__(model)
+    calls = []
+    model.vllm_config = SimpleNamespace(model_config=SimpleNamespace(session_mode=mode))
+
+    def load_weights(weights):
+        calls.append("weights")
+        return {"apm.conv1.weight"}
+
+    model.thinker = SimpleNamespace(
+        load_weights=load_weights,
+        parameters=lambda: iter([SimpleNamespace(device=torch.device(device))]),
+    )
+    model._minicpmo45_duplex_data_plane_helper = SimpleNamespace(build_audio_cuda_graph=lambda: calls.append("capture"))
+    assert model.load_weights([]) == {"thinker.apm.conv1.weight"}
+    assert calls == (["weights", "capture"] if capture else ["weights"])
+
+
+def test_camera_graph_uses_target_grid_and_exact_pixels():
+    from vllm_omni.model_executor.models.minicpmo_5_5.duplex.stage0 import MiniCPMO55Stage0DuplexRuntime
+
+    worker = object.__new__(MiniCPMO55Stage0DuplexRuntime)
+    worker.device = "cpu"
+    pixels = torch.arange(56 * 56 * 3).byte().view(56, 56, 3)
+    keys = []
+
+    def run(key, operation, rgb):
+        keys.append(key)
+        return operation(rgb)
+
+    for grid in [(4, 4), (2, 4)]:
+        frame = {"pixel_values": [[pixels]], "camera_grid": grid, "tgt_sizes": [torch.tensor([grid])]}
+        worker._camera_graphs = None
+        eager = worker._upload_camera_frame(frame)["pixel_values"][0][0]
+        worker._camera_graphs = SimpleNamespace(run=run)
+        actual = worker._upload_camera_frame(frame)["pixel_values"][0][0]
+        assert torch.equal(eager, actual)
+    assert keys == [(4, 4), (2, 4)]
+
+
+def test_duplex_sampler_uses_session_policy_in_batch_order():
+    from vllm_omni.model_executor.models.minicpmo_5_5.thinker import MiniCPMO55OmniForConditionalGeneration
+
+    policies = [DuplexOptions(temperature=0.4), DuplexOptions(top_k=1)]
+    model = SimpleNamespace(_minicpmo45_duplex_state_for_row=lambda i: SimpleNamespace(options=policies[i]))
+    actual = MiniCPMO55OmniForConditionalGeneration._minicpmo45_duplex_row_params(model, None, 2)
+    assert actual == [(p.temperature, p.top_k, p.top_p) for p in policies]
+
+
+@pytest.mark.parametrize(("profile", "concurrency"), [("interactive", 8), ("32", 32)])
+def test_duplex_profiles_preserve_encoder_and_model_settings(monkeypatch, profile, concurrency):
+    from vllm_omni.config.omni_config import VllmOmniConfig
+    from vllm_omni.engine.stage_init_utils import _project_omni_stage_engine_args
+
+    monkeypatch.delenv("VLLM_OMNI_MINICPMO_5_5_SESSION_MODE", raising=False)
+    pipeline = OMNI_PIPELINES["minicpmo_5_5_audio"]
+    path = get_deploy_config_path(f"minicpmo_5_5_duplex_{profile}.yaml")
+    deploy = load_deploy_config(path)
+    structured = VllmOmniConfig.from_pipeline_config(pipeline, deploy_config_path=path)
+    actual = [_project_omni_stage_engine_args(structured.stage_by_id(i)) for i in range(3)]
+    assert deploy.duplex_session.max_sessions == concurrency
+    assert all(s["max_num_seqs"] == concurrency for s in actual)
+    opts = actual[0]["additional_config"]
+    assert all(
+        opts[f"minicpmo_duplex_{key}"]
+        for key in ("split_prefill_decode", "early_cpu_preprocessing", "vision_graphs", "prefill_graphs")
+    )
+    assert opts["minicpmo_duplex_max_prefill_admissions"] == 1
+    assert opts.get("minicpmo_duplex_sampling_graphs", False) == (profile == "interactive")
+    assert actual[0]["hf_overrides"]["duplex_audio_encoder_cuda_graph_batch_sizes"] == [1, 2]
+    assert not actual[0].get("quantization")
+    assert actual[1]["speculative_config"]["num_speculative_tokens"] == 12
+    assert actual[2]["additional_config"]["tts_stream_block_frames"] == 13
+    codec = deploy.connectors["connector_of_shared_memory"]["extra"]
+    assert codec.get("codec_first_chunk_frames", codec["codec_chunk_frames"]) == 13
+    assert codec["codec_chunk_frames"] == (25 if profile == "interactive" else 13)
+
+
+def test_sampling_graph_keeps_policy_history_and_draw_order():
+    class Replay:
+        def __init__(self):
+            self.calls = {}
+
+        def run(self, key, fn, logits):
+            return self.calls.setdefault(key, fn)(logits)
+
+    graphs = Replay()
+    sampler = UnitSampler(0, 1, 2, 3, (), frozenset())
+    eager = torch.Generator().manual_seed(17)
+    replay = torch.Generator().manual_seed(17)
+    logits = torch.tensor([1, 1, -torch.inf, 0, 0, 0.25, -0.5], dtype=torch.bfloat16)
+    policies = (DuplexOptions(), DuplexOptions(top_p=0.95), DuplexOptions(temperature=0.3), DuplexOptions(top_k=2))
+    for history in ([], [5, 4, 4]):
+        for options in policies:
+            expected = sampler.text(logits, options, history, (), eager)
+            assert sampler.text(logits, options, history, (), replay, graphs) == expected
+            assert torch.equal(eager.get_state(), replay.get_state())
+    assert len(graphs.calls) == len(policies)
+
+    # An EOS boundary only consumes the first draw and never enters the graph.
+    logits[sampler.chunk_eos] = 100
+    options = DuplexOptions(top_p=0.2)
+    assert sampler.text(logits, options, [], (), eager) == sampler.chunk_eos
+    assert sampler.text(logits, options, [], (), replay, graphs) == sampler.chunk_eos
+    assert torch.equal(eager.get_state(), replay.get_state())
+    assert len(graphs.calls) == len(policies)

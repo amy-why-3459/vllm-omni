@@ -11,6 +11,7 @@ import torch
 
 from vllm_omni.utils.device_copy import index_to_device
 
+from ..graphs import UnitGraphs
 from .config import DuplexOptions
 
 _CONTROL_TOKENS = (
@@ -51,9 +52,7 @@ def _penalize(logits: torch.Tensor, history: list[int], options: DuplexOptions) 
     logits.index_copy_(0, ids, torch.where(values > 0, values / factor, values * factor))
 
 
-def _draw(logits: torch.Tensor, options: DuplexOptions, generator: torch.Generator | None) -> int:
-    if not options.temperature or (options.sampling_dtype == "float32" and options.top_k == 1):
-        return int(logits.argmax())
+def _distribution(logits: torch.Tensor, options: DuplexOptions) -> torch.Tensor:
     values = logits / options.temperature
     if 0 < options.top_k < values.numel():
         cutoff = values.topk(options.top_k).values[-1]
@@ -65,7 +64,25 @@ def _draw(logits: torch.Tensor, options: DuplexOptions, generator: torch.Generat
         # and stalls the worker. Keep the original order for multinomial.
         sorted_values[1:].masked_fill_(remove[:-1], -torch.inf)
         values.scatter_(0, indices, sorted_values)
-    return int(torch.multinomial(values.softmax(-1), 1, generator=generator))
+    return values.softmax(-1)
+
+
+def _draw(
+    logits: torch.Tensor,
+    options: DuplexOptions,
+    generator: torch.Generator | None,
+    graphs: UnitGraphs | None = None,
+) -> int:
+    if not options.temperature or (options.sampling_dtype == "float32" and options.top_k == 1):
+        return int(logits.argmax())
+    if graphs is None:
+        probs = _distribution(logits, options)
+    else:
+        # History penalties have already been applied to the current logits.
+        # Keep both random draws outside capture, including the EOS shortcut.
+        key = (options.temperature, options.top_k, options.top_p)
+        (probs,) = graphs.run(key, lambda x: (_distribution(x, options),), logits)
+    return int(torch.multinomial(probs, 1, generator=generator))
 
 
 @dataclass(frozen=True)
@@ -135,6 +152,7 @@ class UnitSampler:
         history: list[int],
         slot_ids: tuple[int, ...],
         generator: torch.Generator | None,
+        graphs: UnitGraphs | None = None,
     ) -> int:
         values = logits.to(torch.float32, copy=True) if options.sampling_dtype == "float32" else logits.clone()
         if options.length_penalty != 1:
@@ -150,4 +168,4 @@ class UnitSampler:
             return self.chunk_eos
         values.index_fill_(0, _control_index((self.chunk_eos, *self.forbidden), values.device), -torch.inf)
         _penalize(values, history, options)
-        return _draw(values, options, generator)
+        return _draw(values, options, generator, graphs)

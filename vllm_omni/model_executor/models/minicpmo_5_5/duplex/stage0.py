@@ -14,6 +14,7 @@ from PIL import Image
 
 from vllm_omni.model_executor.models.minicpmo_4_5.duplex.stage0 import MiniCPMO45Stage0DuplexRuntime
 
+from ..graphs import UnitGraphs
 from .config import OPTIONS_KEY, DuplexOptions
 from .plugin import vision_slots
 from .tools import CONTEXT
@@ -60,6 +61,7 @@ class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
     _scaled_jpeg = False
     _pinned_camera_bytes = False
     _camera_lut: torch.Tensor | None = None
+    _camera_graphs: UnitGraphs | None = None
     _marker_ids = frozenset()
     _cache_markers = False
     _cache_ref_audio = False
@@ -81,6 +83,8 @@ class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
         self._scaled_jpeg = getattr(config, "duplex_scaled_jpeg", False) is True
         self._overlap_camera_decode = self._scaled_jpeg
         self._pinned_camera_bytes = early_cpu_preprocessing and torch.device(device).type == "cuda"
+        if self._pinned_camera_bytes and getattr(self.thinker, "_vision_graphs", None) is not None:
+            self._camera_graphs = UnitGraphs("camera resize", 8)
         self._cache_ref_audio = getattr(config, "duplex_cache_ref_audio", False) is True
 
         if self._cache_markers and getattr(config, "duplex_cache_silent_prefix", False) is True:
@@ -186,9 +190,21 @@ class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
         pixels = frame["pixel_values"][0][0].to(self.device, non_blocking=True)
         if "camera_grid" in frame:
             rows, cols = frame["camera_grid"]
-            image = resize_rgb(pixels, rows * 14, cols * 14)
-            pixels = image.view(rows, 14, cols, 14, 3).permute(4, 1, 0, 2, 3).reshape(3, 14, -1)
-        return {"tgt_sizes": frame["tgt_sizes"], "pixel_values": [[self._camera_lut[pixels.int()]]]}
+
+            def pack(rgb):
+                image = resize_rgb(rgb, rows * 14, cols * 14)
+                packed = image.view(rows, 14, cols, 14, 3).permute(4, 1, 0, 2, 3).reshape(3, 14, -1)
+                return (self._camera_lut[packed.int()],)
+
+            # The source shape is part of UnitGraphs' tensor signature.
+            # The target grid can differ even for identical decoded sizes.
+            if self._camera_graphs is None:
+                (normalized,) = pack(pixels)
+            else:
+                (normalized,) = self._camera_graphs.run((rows, cols), pack, pixels)
+        else:
+            normalized = self._camera_lut[pixels.int()]
+        return {"tgt_sizes": frame["tgt_sizes"], "pixel_values": [[normalized]]}
 
     def _encode_processed_vision_batch(self, processed):
         if self._pinned_camera_bytes:
