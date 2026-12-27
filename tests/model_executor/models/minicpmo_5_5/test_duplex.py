@@ -25,6 +25,7 @@ pytestmark = [pytest.mark.core_model, pytest.mark.cpu]
 def test_default_pipeline(monkeypatch, mode):
     from vllm_omni.config.config_factory import StageConfigFactory
 
+    monkeypatch.delenv("VLLM_OMNI_MINICPMO_5_5_DUPLEX_SESSIONS", raising=False)
     key = "VLLM_OMNI_MINICPMO_5_5_SESSION_MODE"
     if mode is None:
         monkeypatch.delenv(key, raising=False)
@@ -66,6 +67,8 @@ def test_default_pipeline(monkeypatch, mode):
         assert stages[0].sampling_constraints["stop_token_ids"] == [248101, 248046]
         extra = deploy.connectors["connector_of_shared_memory"]["extra"]
         assert extra["codec_chunk_frames"] == 50
+        assert "codec_first_chunk_frames" not in extra
+        assert stages[1].yaml_engine_args["speculative_config"]["num_speculative_tokens"] == 24
         assert extra["token2wav_n_timesteps"] == 8
         assert extra["token2wav_cfg_rate"] == 0.25
     else:
@@ -772,33 +775,53 @@ def test_duplex_sampler_uses_session_policy_in_batch_order():
     assert actual == [(p.temperature, p.top_k, p.top_p) for p in policies]
 
 
-@pytest.mark.parametrize(("profile", "concurrency"), [("interactive", 8), ("32", 32)])
-def test_duplex_profiles_preserve_encoder_and_model_settings(monkeypatch, profile, concurrency):
+@pytest.mark.parametrize("sessions", [None, 8, 32])
+def test_duplex_profiles_preserve_encoder_and_model_settings(monkeypatch, sessions):
     from vllm_omni.config.omni_config import VllmOmniConfig
     from vllm_omni.engine.stage_init_utils import _project_omni_stage_engine_args
 
     monkeypatch.delenv("VLLM_OMNI_MINICPMO_5_5_SESSION_MODE", raising=False)
+    key = "VLLM_OMNI_MINICPMO_5_5_DUPLEX_SESSIONS"
+    if sessions is None:
+        monkeypatch.delenv(key, raising=False)
+    else:
+        monkeypatch.setenv(key, str(sessions))
+    concurrency = sessions or 8
     pipeline = OMNI_PIPELINES["minicpmo_5_5_audio"]
-    path = get_deploy_config_path(f"minicpmo_5_5_duplex_{profile}.yaml")
+    path = get_deploy_config_path("minicpmo_5_5.yaml")
     deploy = load_deploy_config(path)
     structured = VllmOmniConfig.from_pipeline_config(pipeline, deploy_config_path=path)
     actual = [_project_omni_stage_engine_args(structured.stage_by_id(i)) for i in range(3)]
     assert deploy.duplex_session.max_sessions == concurrency
     assert all(s["max_num_seqs"] == concurrency for s in actual)
+    sizes = actual[0]["compilation_config"].cudagraph_capture_sizes
+    assert sizes == list(range(1, 9)) + ([12, 16, 20, 24, 28, 32] if concurrency == 32 else [])
     opts = actual[0]["additional_config"]
     assert all(
         opts[f"minicpmo_duplex_{key}"]
         for key in ("split_prefill_decode", "early_cpu_preprocessing", "vision_graphs", "prefill_graphs")
     )
     assert opts["minicpmo_duplex_max_prefill_admissions"] == 1
-    assert opts.get("minicpmo_duplex_sampling_graphs", False) == (profile == "interactive")
+    assert opts.get("minicpmo_duplex_sampling_graphs", False) == (concurrency == 8)
     assert actual[0]["hf_overrides"]["duplex_audio_encoder_cuda_graph_batch_sizes"] == [1, 2]
     assert not actual[0].get("quantization")
     assert actual[1]["speculative_config"]["num_speculative_tokens"] == 12
-    assert actual[2]["additional_config"]["tts_stream_block_frames"] == 13
+    vocoder = actual[2]["additional_config"]
+    assert vocoder["tts_stream_block_frames"] == 13
+    assert vocoder.get("tts_first_flush_min", 10) == (8 if concurrency == 8 else 10)
     codec = deploy.connectors["connector_of_shared_memory"]["extra"]
     assert codec.get("codec_first_chunk_frames", codec["codec_chunk_frames"]) == 13
-    assert codec["codec_chunk_frames"] == (25 if profile == "interactive" else 13)
+    assert codec["codec_chunk_frames"] == (25 if concurrency == 8 else 13)
+
+
+def test_duplex_capacity_does_not_change_turn_deployment(monkeypatch):
+    path = get_deploy_config_path("minicpmo_5_5.yaml")
+    monkeypatch.setenv("VLLM_OMNI_MINICPMO_5_5_SESSION_MODE", "turn")
+    key = "VLLM_OMNI_MINICPMO_5_5_DUPLEX_SESSIONS"
+    monkeypatch.delenv(key, raising=False)
+    turn = load_deploy_config(path)
+    monkeypatch.setenv(key, "32")
+    assert load_deploy_config(path) == turn
 
 
 def test_sampling_graph_keeps_policy_history_and_draw_order():
