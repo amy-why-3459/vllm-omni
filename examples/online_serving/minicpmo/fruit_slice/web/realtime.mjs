@@ -42,7 +42,7 @@ export function sessionConfig(model, task, mic = false, speak = false) {
     overlap_policy: 'listen_only', playback_commit_policy: 'ack_only',
     audio: {input: {sample_rate_hz: 16000}},
     tools: mic ? [tool, targetTool] : [tool], extra_body: {
-      auto_response: true, force_listen_count: ROUND * (realtime ? 1 : VISION_FPS),
+      auto_response: true, force_listen_count: ROUND * (realtime ? 1 : VISION_FPS) + Number(speak),
       ...(realtime ? {unit_receipts: true} : {clock: 'input'}),
       ls_speak_threshold: speak ? .3 : 1,
       slot_protocol: true, sliding_window_mode: 'off', listening_budget: 64, speaking_budget: 48,
@@ -219,8 +219,19 @@ export class RealtimePlayer {
   receive(e) {
     if (this.closed) return
     if (e.type === 'error') return this.fail(e.error?.message || '模型会话出错')
-    if (e.type === 'session.updated' && !this.ready) {
+    const connected = e.type === 'session.updated' && !this.ready && !this.warming
+    if (connected && this.playback) {
+      // The first speech unit can take several seconds to compile. Send one
+      // empty board before starting the game clock or collecting microphone PCM.
       clearTimeout(this.timeout)
+      this.warming = true
+      this.timeout = setTimeout(() => this.fail('语音模型预热超时，请重试。'), 60000)
+      this.observe()
+      return
+    }
+    if (connected || (this.warming && e.type === 'input_audio_buffer.unit_done' && e.audio_end_us === 1000000)) {
+      clearTimeout(this.timeout)
+      this.warming = false
       this.ready = true
       this.onReady()
       this.timer = setInterval(() => this.observe(), this.inputClock ? 1000 / VISION_FPS : 1000)
@@ -241,7 +252,8 @@ export class RealtimePlayer {
     if (!item?.call_id || this.seen.has(item.call_id)) return
     this.seen.add(item.call_id)
     let result
-    if (this.paused) result = {ok:false, error:'paused'}
+    if (this.warming) result = {ok:false, error:'warming_up'}
+    else if (this.paused) result = {ok:false, error:'paused'}
     else if (item.name === targetTool.name) result = this.setVoiceTarget(item)
     else if (this.task === '' || this.awaitingFrame || this.voiceUntil) result = {ok:false, error:'awaiting_target', task:this.task}
     else {

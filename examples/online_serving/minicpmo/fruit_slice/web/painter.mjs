@@ -110,17 +110,17 @@ function drawNumber(g, f) {
 }
 
 export class Painter {
-  constructor(canvas) {
+  constructor(canvas, viewport = canvas) {
     this.canvas = canvas
     this.g = canvas.getContext('2d', {alpha:false})
     this.camera = document.createElement('canvas')
     this.fx = []
     this.lines = []
-    this.resize()
+    this.resize(viewport)
   }
-  resize() {
-    this.w = this.canvas.clientWidth
-    this.h = this.canvas.clientHeight
+  resize(viewport = this.canvas) {
+    this.w = viewport.clientWidth
+    this.h = viewport.clientHeight
     const scale = Math.min(window.devicePixelRatio || 1,2)
     this.canvas.width = Math.round(this.w*scale)
     this.canvas.height = Math.round(this.h*scale)

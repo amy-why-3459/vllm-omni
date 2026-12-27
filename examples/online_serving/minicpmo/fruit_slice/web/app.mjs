@@ -299,7 +299,15 @@ function start(which, recording = replay) {
   for (const id of ['demo','voiceDemo','connect','mic','speech','model','endpoint','target']) $(id).disabled = true
   const client = ai = new RealtimePlayer({
     endpoint: $('endpoint').value.trim(), model: $('model').value.trim(), task,
-    snapshot: goal => painter.snapshot(goal), onReady: begin,
+    onReady: begin,
+    snapshot: goal => {
+      if (painter) return painter.snapshot(goal)
+      $('connect').textContent = '语音模型预热中…'
+      // The hidden field has no layout yet. Use the game viewport for warmup.
+      const preview = new Painter(field, $('game'))
+      preview.draw(new Round('ai', target))
+      return preview.snapshot(goal)
+    },
     playback: speak ? new VoicePlayback(audio) : null,
     onTarget: name => selectGoal(name, true),
     onListening: active => {

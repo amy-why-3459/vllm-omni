@@ -201,7 +201,7 @@ test('voice target changes require a microphone, recent audio and a valid fruit 
   const config = sessionConfig('model','',true,true)
   assert.deepEqual(config.tools.map(t => t.name), ['slice_fruit','set_target'])
   assert.deepEqual(config.modalities,['text','audio'])
-  assert.equal(config.extra_body.force_listen_count, ROUND)
+  assert.equal(config.extra_body.force_listen_count, ROUND+1)
   const p = new RealtimePlayer({task:'', onTarget: name => targets.push(name)})
   const cmd = {name:'set_target', arguments:'{"fruit":"葡萄"}'}
   assert.equal(p.setVoiceTarget(cmd).error,'no_voice_command')
@@ -328,10 +328,38 @@ test('silent play waits for the matching receipt and samples the latest board', 
   assert(sent.every(e=>Buffer.from(e.audio,'base64').equals(Buffer.alloc(32000))))
   for (const speak of [false,true]) {
     const options = sessionConfig('model','只切苹果',true,speak).extra_body
-    assert.equal(options.force_listen_count, ROUND)
+    assert.equal(options.force_listen_count, speak ? ROUND+1 : ROUND)
     assert.equal(options.unit_receipts, true)
     assert(!('clock' in options))
   }
+})
+
+test('spoken games wait for the empty board receipt before starting the round', () => {
+  const sent = []
+  let starts = 0
+  const p = new RealtimePlayer({task:'只切苹果', playback:{clear() {}},
+    snapshot:()=> 'empty', onReady:()=>starts++})
+  p.socket = {bufferedAmount:0, close() {}}
+  p.send = e => sent.push(e)
+  try {
+    p.receive({type:'session.updated'})
+    p.receive({type:'session.updated'})
+    assert.equal(sent.length,1)
+    assert.deepEqual(sent[0].video_frames,['empty'])
+    assert(Buffer.from(sent[0].audio,'base64').equals(Buffer.alloc(32000)))
+    p.receive({type:'response.function_call_arguments.done',name:'slice_fruit',
+      call_id:'early', arguments:'{"id":5}'})
+    assert.equal(JSON.parse(sent[1].item.output).error,'warming_up')
+    p.receive({type:'input_audio_buffer.unit_done',audio_end_us:0})
+    assert.equal(starts,0)
+    assert(!p.ready && !p.timer)
+    p.receive({type:'input_audio_buffer.unit_done',audio_end_us:1000000})
+    p.receive({type:'session.updated'})
+    assert.equal(starts,1)
+    assert(p.ready && p.timer)
+    p.observe()
+    assert.equal(sent[2].audio_end_ms,2000)
+  } finally { p.close() }
 })
 
 test('the observation contains only a JPEG and one second of mono PCM', () => {
