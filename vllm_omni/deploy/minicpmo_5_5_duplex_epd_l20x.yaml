@@ -1,0 +1,12 @@
+# Same split launch as minicpmo_5_5_duplex_epd.yaml. These memory fractions
+# scale a 79 GiB budget to the L20X cards used for the measurements.
+# A separate memory reservation limited free VRAM during the benchmark.
+base_config: minicpmo_5_5_duplex_epd.yaml
+
+stages:
+  - stage_id: 0
+    gpu_memory_utilization: 0.5311443
+  - stage_id: 1
+    gpu_memory_utilization: 0.0847571
+  - stage_id: 2
+    gpu_memory_utilization: 0.2260189

@@ -997,6 +997,13 @@ def scoped_spawn_device_env(
         with spawn_device_lock:
             previous_visible_devices = os.environ.get(device_control_env)
             try:
+                # Experimental single-rank MiniCPM-o 5.5 split: stage 0 needs
+                # the two assigned GPUs. TP and LLM KV profiling stay on rank 0.
+                if stage_id == 0 and os.getenv("EXP_KIND") == "split":
+                    assigned = os.environ["EXPERIMENT_GPUS"].split(",")
+                    if len(assigned) != 2 or assigned[0] != stage_visible_devices:
+                        raise RuntimeError(f"Unexpected stage 0 devices {stage_visible_devices} vs {assigned}")
+                    stage_visible_devices = ",".join(assigned)
                 current_omni_platform.set_device_control_env_var(stage_visible_devices)
                 yield
             finally:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterator
 from dataclasses import astuple, dataclass
+from functools import wraps
 from typing import Any
 
 import torch
@@ -56,7 +57,47 @@ class DuplexSlotTokenIds:
         return cls(*ids)
 
 
+def _on_encoder(fn):
+    @wraps(fn)
+    def dispatch(self, *args, **kwargs):
+        if self.encoder_device is None:
+            return fn(self, *args, **kwargs)
+        # Restore the LLM stream through set_stream, including the vLLM thread-local cache.
+        with torch.cuda.stream(torch.cuda.current_stream(self.encoder_device)):
+            result = fn(self, *args, **kwargs)
+            if fn.__name__ == "_stage_audio_embeddings_batch":
+                for req in args[0]:
+                    cache = getattr(req.state, "audio_past_key_values", None)
+                    buf = getattr(cache, "_buffer", None)
+                    if buf is not None:
+                        if buf.device != self.encoder_device:
+                            raise RuntimeError(f"Audio cache is on {buf.device}")
+                        if not self._logged_session_cache:
+                            self._logged_session_cache = True
+                            print("SPLIT audio KV", buf.device, buf.shape, buf.dtype, flush=True)
+            return self.transfer_embeddings(result)
+
+    return dispatch
+
+
 class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
+    encoder_device = None
+    decoder_device = None
+    _logged_session_cache = False
+
+    def _model_device(self):
+        return self.decoder_device or super()._model_device()
+
+    def transfer_embeddings(self, result):
+        from torch.utils._pytree import tree_map_only
+
+        def copy(t):
+            if t.device != self.encoder_device:
+                raise RuntimeError(f"Unexpected encoder output device {t.device}")
+            return t.to(self.decoder_device, non_blocking=True)
+
+        return tree_map_only(torch.Tensor, copy, result)
+
     _reuse_running_vision = True
     _scaled_jpeg = False
     _pinned_camera_bytes = False
@@ -92,6 +133,7 @@ class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
 
             self._silent_prefix = SilentPrefix()
 
+    @_on_encoder
     def _stage_audio_embeddings_batch(self, requests, *, streams=None):
         encode = super()._stage_audio_embeddings_batch
         if self._silent_prefix is not None and len(requests) == 1 and self._batched_audio_encoder() is not None:
@@ -152,6 +194,7 @@ class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
             state.context_embeds.append(embed(torch.tensor(ids, device=self._model_device(), dtype=torch.long)))
             state.context_token_ids.extend(ids)
 
+    @_on_encoder
     def _stage_ref_audio_embeddings(self, ref_audio, *, state=None):
         if not (
             self._cache_ref_audio
@@ -199,6 +242,7 @@ class MiniCPMO55Stage0DuplexRuntime(MiniCPMO45Stage0DuplexRuntime):
             normalized = self._camera_lut[pixels.int()]
         return {"tgt_sizes": frame["tgt_sizes"], "pixel_values": [[normalized]]}
 
+    @_on_encoder
     def _encode_processed_vision_batch(self, processed):
         if self._pinned_camera_bytes:
             processed = [self._upload_camera_frame(frame) for frame in processed]

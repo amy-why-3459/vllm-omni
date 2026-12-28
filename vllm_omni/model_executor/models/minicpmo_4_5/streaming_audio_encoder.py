@@ -502,7 +502,12 @@ class StreamingAudioGraphEncoder:
                     self._forward(*views, key[1])
             current_stream.wait_stream(warmup_stream)
             graph = torch.cuda.CUDAGraph()
-            with pause_gc_during_capture(), torch.inference_mode(), torch.cuda.graph(graph, pool=pool):
+            # A process-wide default capture stream can belong to the LLM GPU.
+            with (
+                pause_gc_during_capture(),
+                torch.inference_mode(),
+                torch.cuda.graph(graph, pool=pool, stream=warmup_stream if self.device.index == 1 else None),
+            ):
                 self._graphs[key] = (graph, self._forward(*views, key[1]))
             if self.isolated_pool and pool is None:
                 pool = graph.pool()

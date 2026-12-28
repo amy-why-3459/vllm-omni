@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 """MiniCPM-o 5.5 duplex Thinker with streaming Whisper and hybrid Qwen3.5."""
 
+import os
 from collections.abc import Iterable
 from dataclasses import astuple
 
@@ -154,6 +155,16 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         self.preprocess_batch_mrv2 = self._preprocess_batch_mrv2
         self.prepare_positions_mrv2 = apply_canvas_positions
         self._minicpmo45_duplex_data_plane_helper = helper
+        if os.getenv("EXP_KIND") == "split":
+            if vllm_config.parallel_config.world_size != 1 or torch.accelerator.device_count() != 2:
+                raise ValueError("This prototype requires exactly two visible GPUs and a TP=1 Thinker")
+            device_type = next(self.thinker.parameters()).device.type
+            if device_type != "cuda":
+                raise ValueError("MiniCPM-o 5.5 split encoding requires CUDA")
+            helper.encoder_device = torch.device(device_type, 1)
+            helper.decoder_device = torch.device(device_type, 0)
+            # The inherited audio feature upload and camera resize use helper.device.
+            helper.device = str(helper.encoder_device)
         self._minicpmo45_tokenizer_cache = helper.tokenizer
         if not mc.enforce_eager and vllm_config.additional_config.get("minicpmo_duplex_sampling_graphs", False):
             self._sampling_graphs = UnitGraphs("text sampling", 4)
@@ -169,7 +180,17 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
         return self.thinker.language_model.lm_head
 
     def get_multimodal_embeddings(self, **kwargs):
-        return self.thinker.embed_multimodal(**kwargs)
+        # vLLM profiles dummy video inputs outside the duplex data plane.
+        helper = getattr(self, "_minicpmo45_duplex_data_plane_helper", None)
+        if getattr(helper, "encoder_device", None) is None:
+            return self.thinker.embed_multimodal(**kwargs)
+        from torch.utils._pytree import tree_map_only
+
+        with torch.cuda.stream(torch.cuda.current_stream(helper.encoder_device)):
+            kwargs = tree_map_only(
+                torch.Tensor, lambda x: x.to(helper.encoder_device, non_blocking=True) if x.is_cuda else x, kwargs
+            )
+            return helper.transfer_embeddings(self.thinker.embed_multimodal(**kwargs))
 
     def get_input_embeddings(self, input_ids, multimodal_embeddings=None):
         return self.thinker.embed_input_ids(input_ids, multimodal_embeddings)
@@ -202,7 +223,27 @@ class MiniCPMO55OmniForConditionalGeneration(MiniCPMO45OmniForConditionalGenerat
 
     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
         loaded = self.thinker.load_weights(weights)
-        self._capture_duplex_audio_graphs()
+        helper = getattr(self, "_minicpmo45_duplex_data_plane_helper", None)
+        if getattr(helper, "encoder_device", None) is not None:
+            towers = ("vpm", "vit_merger", "merger", "apm", "audio_projection_layer", "audio_avg_pooler")
+            for name in towers:
+                getattr(self.thinker, name).to(helper.encoder_device)
+            for name, param in self.thinker.named_parameters():
+                expected = helper.decoder_device if name.startswith("language_model.") else helper.encoder_device
+                if param.device != expected:
+                    raise RuntimeError(f"Unexpected parameter placement {name}: {param.device} != {expected}")
+            for dev in (helper.decoder_device, helper.encoder_device):
+                size = sum(p.numel() * p.element_size() for p in self.thinker.parameters() if p.device == dev)
+                logger.info("SPLIT stage0 device=%s param_GiB=%.5f", dev, size / 2**30)
+            logger.info(
+                "SPLIT CVD=%s peer=%s", os.environ["CUDA_VISIBLE_DEVICES"], torch.cuda.can_device_access_peer(0, 1)
+            )
+            with torch.cuda.stream(torch.cuda.current_stream(helper.encoder_device)):
+                self._capture_duplex_audio_graphs()
+                if getattr(self.thinker, "_duplex_audio_cuda_graph_encoder", None) is None:
+                    raise RuntimeError("Missing split audio graphs")
+        else:
+            self._capture_duplex_audio_graphs()
         return {f"thinker.{name}" for name in loaded}
 
     def preprocess(self, input_ids, input_embeds=None, **kwargs):
