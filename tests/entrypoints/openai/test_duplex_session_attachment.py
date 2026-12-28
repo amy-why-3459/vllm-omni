@@ -19,7 +19,9 @@ from vllm_omni.entrypoints.duplex.session_attachment import (
     DuplexSessionAttachmentRegistry,
     InvalidResumeTokenError,
     ResumeToken,
+    RustDuplexEventJournal,
 )
+from vllm_omni.native_control import control
 
 pytestmark = [pytest.mark.core_model, pytest.mark.cpu]
 
@@ -32,7 +34,7 @@ async def test_audio_invalidated_while_waiting_for_send_is_not_sequenced_or_jour
     sent: list[dict[str, object]] = []
     accepted = mocker.Mock()
 
-    await registry.create("s", send=mocker.AsyncMock(side_effect=sent.append), close=mocker.AsyncMock())
+    created = await registry.create("s", send=mocker.AsyncMock(side_effect=sent.append), close=mocker.AsyncMock())
     audio = AudioDelta(session_id="s", response_id="r", epoch=0, delta="AAAA")
     output.put(audio)
     assert await output.get() is audio
@@ -52,6 +54,15 @@ async def test_audio_invalidated_while_waiting_for_send_is_not_sequenced_or_jour
     await registry.send_event("s", done.to_realtime())
     assert [(entry["type"], entry["server_event_seq"]) for entry in sent] == [("response.done", 1)]
     assert [entry.payload["event_id"] for entry in state.journal.replay_after(0)] == [done.event_id]
+    await registry.detach("s", attachment_generation=created.attachment_generation)
+    resumed = await registry.resume(
+        "s",
+        resume_token=created.resume_token.plaintext,
+        last_received_server_event_seq=0,
+        send=mocker.AsyncMock(),
+        close=mocker.AsyncMock(),
+    )
+    assert [entry.payload["event_id"] for entry in resumed.replay_entries] == [done.event_id]
 
 
 class _Clock:
@@ -106,9 +117,14 @@ def test_resume_credential_rotation_revokes_old_token() -> None:
     assert second.plaintext != first.plaintext
 
 
-def test_event_journal_sequences_acknowledges_and_replays_exact_payloads() -> None:
+@pytest.fixture(params=[DuplexEventJournal, RustDuplexEventJournal] if control is not None else [DuplexEventJournal])
+def journal_cls(request):
+    return request.param
+
+
+def test_event_journal_sequences_acknowledges_and_replays_exact_payloads(journal_cls) -> None:
     clock = _Clock()
-    journal = DuplexEventJournal(max_bytes=4096, ttl_s=60.0, clock=clock)
+    journal = journal_cls(max_bytes=4096, ttl_s=60.0, clock=clock)
 
     first = journal.record({"type": "response.output_audio.delta", "delta": "AAAA"})
     second = journal.record({"type": "response.done", "response_id": "resp-1"})
@@ -126,9 +142,9 @@ def test_event_journal_sequences_acknowledges_and_replays_exact_payloads() -> No
     assert journal.acknowledge(1) == 0
 
 
-def test_event_journal_ttl_pruning_reports_replay_gap() -> None:
+def test_event_journal_ttl_pruning_reports_replay_gap(journal_cls) -> None:
     clock = _Clock()
-    journal = DuplexEventJournal(max_bytes=4096, ttl_s=5.0, clock=clock)
+    journal = journal_cls(max_bytes=4096, ttl_s=5.0, clock=clock)
     journal.record({"type": "one"})
     clock.advance(3.0)
     journal.record({"type": "two"})
@@ -140,9 +156,19 @@ def test_event_journal_ttl_pruning_reports_replay_gap() -> None:
     assert [entry.payload["type"] for entry in journal.replay_after(1)] == ["two"]
 
 
-def test_event_journal_overflow_is_explicit_and_does_not_evict_silently() -> None:
+def test_event_journal_checks_capacity_at_admission(journal_cls) -> None:
+    # The first entry expires while the second payload is being sequenced.
+    # Its budget was still in use at the start of record().
+    times = iter([0.0, 0.0, 4.0, 5.0])
+    journal = journal_cls(max_bytes=48, ttl_s=5.0, clock=lambda: next(times))
+    journal.record({"type": "one"})
+    with pytest.raises(DuplexJournalOverflowError):
+        journal.record({"type": "two"})
+
+
+def test_event_journal_overflow_is_explicit_and_does_not_evict_silently(journal_cls) -> None:
     clock = _Clock()
-    journal = DuplexEventJournal(max_bytes=100, ttl_s=60.0, clock=clock)
+    journal = journal_cls(max_bytes=100, ttl_s=60.0, clock=clock)
     first = journal.record({"type": "small", "value": "x"})
 
     with pytest.raises(DuplexJournalOverflowError, match="byte limit"):

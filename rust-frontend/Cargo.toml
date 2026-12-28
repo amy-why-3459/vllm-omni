@@ -1,0 +1,3 @@
+[workspace]
+members = ["coord-client", "omni-orchestrator", "omni-server", "vllm-omni"]
+resolver = "2"

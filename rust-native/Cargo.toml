@@ -1,0 +1,20 @@
+[package]
+name = "vllm-omni-control-py"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "vllm_omni_control"
+crate-type = ["cdylib"]
+
+[dependencies]
+vllm-omni = { path = "../rust-frontend/vllm-omni", features = ["server"] }
+pyo3 = { version = "0.27", features = ["extension-module", "abi3-py311"] }
+pyo3-async-runtimes = { version = "0.27", features = ["tokio-runtime"] }
+axum = "0.8"
+rmpv = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["net", "sync"] }
+subtle = "2"

@@ -104,6 +104,24 @@ helper locations are not treated as current paths.
 
 ## Ownership boundary
 
+The in-tree Rust library lives in `rust-frontend/vllm-omni`. Its `server`
+feature exports Axum routers for `GET /health`, `GET /v1/models`, world-model
+rollout sessions, and the model-gated Motubrain WebSocket. Rust applications can merge the routers
+before applying their deployment middleware. The Python `local_routes`
+context manager in `vllm_omni.entrypoints.native_server` embeds these same
+routers on an authenticated loopback port. Its model adapter schedules
+inference on the engine's existing asyncio loop. Passing the Python rollout
+service exposes the same session IDs, step counters and worker caches on both
+interfaces.
+
+With `VLLM_OMNI_NATIVE=1`, the production CLI compiles a Rust route table
+from the deployed application's registrations after applying model restrictions.
+Middleware, request validation and model handlers still run in the same Python
+worker. On Linux TCP deployments the embedded Granian server accepts HTTP and
+WebSocket connections on the CLI's bound socket. Explicit TLS, HTTP parser
+limits, nondefault keepalive configuration and transport-specific options use
+the upstream listener. Both listeners dispatch through the same route table.
+
 This document owns offline API semantics, CLI and serve composition,
 supported OpenAI-compatible routes, request validation and normalization,
 response conversion, streaming/session behavior, and engine handoff.

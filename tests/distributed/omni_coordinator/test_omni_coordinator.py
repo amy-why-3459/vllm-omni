@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
 import json
 import threading
@@ -12,8 +12,10 @@ import zmq
 from vllm.v1.utils import get_engine_client_zmq_addr
 
 from vllm_omni.distributed.omni_coordinator import (
+    OmniCoordClientForHub,
     OmniCoordClientForStage,
     OmniCoordinator,
+    ReplicaEvent,
     ReplicaStatus,
 )
 
@@ -137,6 +139,32 @@ def _wait_until_subscribed(sub: zmq.Socket, coordinator: OmniCoordinator, timeou
             _drain_sub_messages(sub, max_seconds=0.05)
             return
     raise AssertionError("timed out waiting for PUB/SUB subscription")
+
+
+def test_hub_matches_python_publisher_on_registration_and_removal(coord_env: _CoordEnv):
+    coordinator = coord_env.coordinator(heartbeat_timeout=60)
+    client = OmniCoordClientForHub(coordinator.pub_zmq_addr)
+    event = ReplicaEvent("tcp://worker:101", "tcp://worker:102", 2, "update", ReplicaStatus.UP, 3)
+
+    def wait_for_update(expected_count: int, after: float) -> float:
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            coordinator.publish_replica_list_update()
+            view = client.get_replicas_for_stage(2)
+            if view.timestamp > after and len(view.replicas) == expected_count:
+                assert view.replicas == coordinator.get_active_replicas().replicas
+                return view.timestamp
+            time.sleep(0.02)
+        raise AssertionError("hub did not receive the coordinator's updated routing view")
+
+    try:
+        coordinator.add_new_replica(event)
+        published = wait_for_update(1, 0)
+        event.status = ReplicaStatus.DOWN
+        coordinator.remove_replica(event)
+        wait_for_update(0, published)
+    finally:
+        client.close()
 
 
 def test_omni_coordinator_wait_for_shutdown_unblocks_on_close(coord_env: _CoordEnv):

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
 import json
+import threading
 import time
 
 import pytest
@@ -112,7 +113,13 @@ def test_hub_client_close_closes_sub_socket():
     """Verify OmniCoordClientForHub.close() marks client as closed; second close raises."""
     ctx, pub, endpoint = _bind_pub()
     client = OmniCoordClientForHub(endpoint)
-    client.close()
+    closing = threading.Thread(target=client.close, daemon=True)
+    closing.start()
+    deadline = time.monotonic() + 2
+    while closing.is_alive() and time.monotonic() < deadline:
+        assert client.get_replica_list() == ReplicaList([], 0.0)
+        closing.join(timeout=0.005)
+    assert not closing.is_alive()
 
     with pytest.raises(RuntimeError, match="already closed"):
         client.close()

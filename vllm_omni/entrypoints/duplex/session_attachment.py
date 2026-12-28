@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from vllm_omni.engine.duplex.json_utils import json_byte_len
+from vllm_omni.native_control import control
 
 
 class InvalidResumeTokenError(RuntimeError):
@@ -76,6 +77,13 @@ class JournalEntry:
     def __post_init__(self) -> None:
         object.__setattr__(self, "payload", MappingProxyType(dict(self.payload)))
 
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, object], sequence: int, clock: Callable[[], float]) -> JournalEntry:
+        sequenced = dict(payload)
+        sequenced["server_event_seq"] = sequence
+        encoded_bytes = json_byte_len(sequenced)
+        return cls(sequence, clock(), encoded_bytes, sequenced)
+
 
 class DuplexEventJournal:
     def __init__(
@@ -114,21 +122,13 @@ class DuplexEventJournal:
         if self._overflowed:
             raise DuplexJournalOverflowError("duplex event journal already exceeded its byte limit")
         self.prune()
-        sequence = self._next_sequence
-        sequenced_payload = dict(payload)
-        sequenced_payload["server_event_seq"] = sequence
-        encoded_bytes = json_byte_len(sequenced_payload)
+        entry = JournalEntry.from_payload(payload, self._next_sequence, self._clock)
+        encoded_bytes = entry.encoded_bytes
         if self._retained_bytes + encoded_bytes > self._max_bytes:
             self._overflowed = True
             raise DuplexJournalOverflowError(
                 f"duplex event journal byte limit exceeded: {self._retained_bytes + encoded_bytes} > {self._max_bytes}"
             )
-        entry = JournalEntry(
-            sequence=sequence,
-            created_monotonic=self._clock(),
-            encoded_bytes=encoded_bytes,
-            payload=sequenced_payload,
-        )
         self._entries.append(entry)
         self._retained_bytes += encoded_bytes
         self._next_sequence += 1
@@ -198,11 +198,65 @@ class DuplexSessionResumeResult:
     replaced_attachment: DuplexTransportAttachment | None = None
 
 
+class RustDuplexEventJournal:
+    """Rust-owned retention and sequencing, entered under the existing delivery guard."""
+
+    def __init__(self, *, max_bytes: int, ttl_s: float, clock: Callable[[], float] | None = None) -> None:
+        if control is None:
+            raise RuntimeError("Rust control extension is disabled")
+        self._journal = control.ReplayJournal(max_bytes, ttl_s)
+        self._clock = clock or time.monotonic
+
+    @property
+    def retained_bytes(self) -> int:
+        return self._journal.retained_bytes
+
+    @property
+    def overflowed(self) -> bool:
+        return self._journal.overflowed
+
+    @property
+    def last_sequence(self) -> int:
+        return self._journal.last_sequence
+
+    def record(self, payload: Mapping[str, object]) -> JournalEntry:
+        if self.overflowed:
+            raise DuplexJournalOverflowError("duplex event journal already exceeded its byte limit")
+        self.prune()
+        entry = JournalEntry.from_payload(payload, self.last_sequence + 1, self._clock)
+        try:
+            self._journal.record(entry, entry.encoded_bytes, entry.created_monotonic)
+        except OverflowError as exc:
+            raise DuplexJournalOverflowError(str(exc)) from exc
+        return entry
+
+    def acknowledge(self, sequence: int) -> int:
+        if sequence < 0:
+            raise ValueError("acknowledged sequence must not be negative")
+        if sequence > self.last_sequence:
+            raise ValueError(f"acknowledged sequence {sequence} is newer than journal head {self.last_sequence}")
+        return self._journal.acknowledge(sequence)
+
+    def prune(self, now: float | None = None) -> int:
+        return self._journal.prune(self._clock() if now is None else now)
+
+    def replay_after(self, sequence: int) -> tuple[JournalEntry, ...]:
+        if sequence < 0:
+            raise ValueError("replay sequence must not be negative")
+        try:
+            # Protocol integers may exceed u64. The first future sequence has
+            # the same replay outcome, including expiry and overflow checks.
+            cursor = min(sequence, self.last_sequence + 1)
+            return tuple(self._journal.replay_after(cursor, self._clock()))
+        except LookupError as exc:
+            raise DuplexJournalGapError(str(exc)) from exc
+
+
 @dataclass
 class _DuplexSessionAttachmentState:
     session_id: str
     credential: DuplexResumeCredential
-    journal: DuplexEventJournal
+    journal: DuplexEventJournal | RustDuplexEventJournal
     attachment: DuplexTransportAttachment | None
     attachment_generation: int
     #: The engine lease generation the attached connection is serving: the one
@@ -258,10 +312,13 @@ class DuplexSessionAttachmentRegistry:
                 raise ValueError(f"duplex attachment session already exists: {session_id}")
             token = ResumeToken.generate()
             generation = 1
+            journal_type: type[DuplexEventJournal] | type[RustDuplexEventJournal] = (
+                DuplexEventJournal if control is None else RustDuplexEventJournal
+            )
             self._sessions[session_id] = _DuplexSessionAttachmentState(
                 session_id=session_id,
                 credential=DuplexResumeCredential.from_token(token),
-                journal=DuplexEventJournal(
+                journal=journal_type(
                     max_bytes=self._replay_max_bytes_per_session,
                     ttl_s=self._replay_ttl_s,
                     clock=self._clock,

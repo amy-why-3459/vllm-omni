@@ -21,6 +21,37 @@ vLLM-Omni is quickly evolving, please see the [installation guide](../getting_st
 !!! tip
     This source checkout requires Python 3.11 to 3.14, matching vLLM 0.35. We recommend developing with Python 3.12 to match our CI environment.
 
+### Building the Rust libraries and Python extension
+
+From a Linux source checkout, activate a GIL-enabled Python 3.11–3.14
+environment. Install a Rust toolchain with Cargo and a C/C++ toolchain for
+ZeroMQ. The following commands check both Cargo manifests, run the Rust
+library tests, and build the release libraries and PyO3 wheel.
+
+```bash
+rustup component add rustfmt clippy
+python -m pip install 'maturin[patchelf]>=1.8,<2'
+bash scripts/build_rust.sh
+```
+
+For one stage, pass `check`, `test`, or `build`. Cargo uses the checked-in
+lockfiles and shares `target/rust/` across stages. Set `CARGO_TARGET_DIR`
+to reuse another build directory. Set `PYTHON` to select an interpreter.
+The wheel appears in `dist/rust/`. In an editable vLLM-Omni development
+environment, install the wheel built for your platform and run the CPU
+interoperability tests with the Rust backend enabled.
+
+```bash
+python -m pip install dist/rust/vllm_omni_control-*.whl
+VLLM_OMNI_NATIVE=1 python -m pytest -q \
+    tests/distributed/omni_coordinator/test_omni_coordinator.py \
+    tests/entrypoints/openai/test_duplex_session_attachment.py \
+    tests/engine/test_native_pipeline.py \
+    tests/entrypoints/test_native_server.py \
+    tests/entrypoints/test_native_transport.py \
+    tests/rl_rollout
+```
+
 ### Adding a new model to vLLM-Omni
 
 Please check [model implementation](model/README.md) for how to add diffusion and omni-modality models to vLLM-Omni.

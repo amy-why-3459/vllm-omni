@@ -15,6 +15,7 @@ from vllm.utils import random_uuid
 
 from vllm_omni.entrypoints.motubrain2_codec import pack_message, unpack_message
 from vllm_omni.inputs.data import OmniDiffusionSamplingParams
+from vllm_omni.native_control import control
 
 router = APIRouter()
 logger = init_logger(__name__)
@@ -112,6 +113,19 @@ async def serve_motubrain2(websocket: WebSocket) -> None:
     seen: OrderedDict[str, None] = OrderedDict()
     try:
         await websocket.send_bytes(pack_message(serving.metadata))
+        if control is not None:
+            from vllm_omni.entrypoints.native_server import _ModelRuntime
+
+            worker = _ModelRuntime(serving.engine_client, None, serving)
+            session = control.RobotSession(worker)
+            try:
+                while True:
+                    event = await websocket.receive()
+                    if event["type"] == "websocket.disconnect":
+                        return
+                    await websocket.send_bytes(await session.reply(event.get("bytes")))
+            finally:
+                await worker.close()
         while True:
             event = await websocket.receive()
             if event["type"] == "websocket.disconnect":

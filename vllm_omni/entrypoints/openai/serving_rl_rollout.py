@@ -11,8 +11,11 @@ contract without pretending the latent is already an image observation.
 
 from __future__ import annotations
 
+import asyncio
 import binascii
+import json
 import time
+import weakref
 from collections import abc
 from typing import Any
 
@@ -34,11 +37,13 @@ from vllm_omni.entrypoints.openai.protocol.rollout import (
 )
 from vllm_omni.entrypoints.openai.rollout_session import (
     RolloutSession,
+    RolloutSessionCapacityError,
     RolloutSessionClosedError,
     RolloutSessionNotFoundError,
     RolloutSessionStore,
 )
 from vllm_omni.entrypoints.openpi.serving import ServingRealtimeRobotOpenPI
+from vllm_omni.native_control import control
 
 logger = init_logger(__name__)
 
@@ -109,13 +114,50 @@ class ServingRLRollout:
 
     def __init__(self, openpi_serving: ServingRealtimeRobotOpenPI) -> None:
         self._openpi = openpi_serving
-        self._store = RolloutSessionStore()
+        self.native_service = None
+        if control is None:
+            self._store = RolloutSessionStore()
+        else:
+            self._worker_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+            self.native_service = control.RolloutService(
+                weakref.proxy(self), getattr(openpi_serving, "model_name", None)
+            )
+
+    async def _native_request(self, operation, session_id="", request=None):
+        assert self.native_service is not None
+        body = request.model_dump_json().encode() if request is not None else None
+        code, data = await self.native_service.request(operation, session_id, body)
+        if operation != "step" and code >= 400:
+            if code == 404:
+                raise RolloutSessionNotFoundError(session_id)
+            if code == 410:
+                raise RolloutSessionClosedError(session_id)
+            message = json.loads(data)["detail"]
+            if code == 503:
+                raise RolloutSessionCapacityError(message)
+            raise ValueError(message)
+        return data
+
+    async def _predict_rollout(self, payload: bytes, session_id: str, reset: bool) -> bytes:
+        # Cancellation can leave asynchronous worker cleanup in progress
+        # after the native request has released its session.
+        async with self._worker_locks.setdefault(session_id, asyncio.Lock()):
+            obs, action = json.loads(payload)
+            robot_obs = _merge_action_into_obs(Observation.model_validate(obs), Action.model_validate(action))
+            video = await self._infer_world_model(obs=robot_obs, session_id=session_id, reset=reset)
+            return json.dumps(_encode_video_output(video)).encode()
+
+    async def _release_rollout(self, session_id: str) -> None:
+        async with self._worker_locks.setdefault(session_id, asyncio.Lock()):
+            self._drop_engine_session(session_id)
 
     # ------------------------------------------------------------------ #
     # Session lifecycle                                                    #
     # ------------------------------------------------------------------ #
 
     async def create_session(self, req: CreateSessionRequest) -> CreateSessionResponse:
+        if self.native_service is not None:
+            return CreateSessionResponse.model_validate_json(await self._native_request("create", request=req))
         self._validate_model(req.model)
         session_id = random_uuid()
         session = await self._store.create(
@@ -131,6 +173,8 @@ class ServingRLRollout:
         )
 
     async def reset_session(self, session_id: str) -> ResetSessionResponse:
+        if self.native_service is not None:
+            return ResetSessionResponse.model_validate_json(await self._native_request("reset", session_id))
         session = await self._store.reset(session_id)
         # Next infer still passes reset=True; drop GPU KV now if the engine
         # session is reachable from this process.
@@ -142,12 +186,17 @@ class ServingRLRollout:
         )
 
     async def close_session(self, session_id: str) -> None:
+        if self.native_service is not None:
+            await self._native_request("close", session_id)
+            return
         await self._store.close(session_id)
         self._drop_engine_session(session_id)
         self._drop_engine_session(f"{session_id}:stateless")
         logger.info("Closed rollout session %s", session_id)
 
     async def get_status(self, session_id: str) -> SessionStatusResponse:
+        if self.native_service is not None:
+            return SessionStatusResponse.model_validate_json(await self._native_request("status", session_id))
         session = await self._store.get(session_id, include_closed=True)
         return SessionStatusResponse(
             session_id=session_id,
@@ -165,6 +214,8 @@ class ServingRLRollout:
         session_id: str,
         req: RolloutStepRequest,
     ) -> RolloutStepResponse:
+        if self.native_service is not None:
+            return RolloutStepResponse.model_validate_json(await self._native_request("step", session_id, req))
         try:
             session = await self._store.get(session_id)
         except RolloutSessionNotFoundError:

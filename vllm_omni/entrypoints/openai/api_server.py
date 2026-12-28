@@ -38,7 +38,6 @@ from vllm.entrypoints.anthropic.serving import AnthropicServingMessages
 from vllm.entrypoints.common.cli_args import make_arg_parser, resolve_default_chat_template_kwargs
 from vllm.entrypoints.generate.base.protocol import RequestResponseMetadata
 from vllm.entrypoints.launchers.app import build_app as build_openai_app
-from vllm.entrypoints.launchers.launcher import serve_http
 from vllm.entrypoints.launchers.launcher import setup_server as setup_openai_server
 from vllm.entrypoints.launchers.utils.server_utils import get_uvicorn_log_config
 from vllm.entrypoints.mcp.tool_server import DemoToolServer, MCPToolServer, ToolServer
@@ -264,10 +263,12 @@ from vllm_omni.entrypoints.serve.profile.utils import (
     raise_for_profile_rpc_failures,
     resolve_profile_stage_ids,
 )
+from vllm_omni.entrypoints.serve.transport import serve_http
 from vllm_omni.entrypoints.serve.utils.errors import (
     _create_engine_error_json_response,
     _register_omni_exception_handlers,
 )
+from vllm_omni.entrypoints.serve.utils.native_dispatch import install_native_dispatch
 from vllm_omni.entrypoints.serve.utils.routes import (
     _remove_route_from_router,
     remove_route_from_app,
@@ -664,6 +665,7 @@ async def omni_run_server_worker(
 
             uvicorn_kwargs.setdefault("ws_max_size", MAX_PAYLOAD_BYTES)
 
+        install_native_dispatch(app.router)
         shutdown_task = await serve_http(
             _TimestampMiddleware(app),
             sock=sock,

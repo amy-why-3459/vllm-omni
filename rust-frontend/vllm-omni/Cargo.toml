@@ -1,0 +1,15 @@
+[package]
+name = "vllm-omni"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Rust API for vLLM-Omni"
+publish = false
+
+[dependencies]
+coord-client = { path = "../coord-client" }
+omni-orchestrator = { path = "../omni-orchestrator" }
+omni-server = { path = "../omni-server", optional = true }
+
+[features]
+server = ["dep:omni-server"]

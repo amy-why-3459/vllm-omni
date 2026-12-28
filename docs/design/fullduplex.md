@@ -1517,6 +1517,9 @@ for queue updates and the final validity check before delivery.
   other responses and normal completion retain FIFO order. The consumer also
   checks an event already taken from the buffer: WebSocket delivery repeats
   that check under the connection lock, before sequencing and journaling.
+  The optional Rust replay journal runs inside this same guard. It owns
+  sequence numbers, ACK removal, TTL pruning and the per-session byte limit.
+  The engine session owns the epoch and the output buffer owns invalidation.
   Already sequenced replay entries are unchanged; already delivered audio
   still requires the client to stop its own playback.
 - **Backpressure before the mailbox.** `DuplexSessionManager.dispatch`

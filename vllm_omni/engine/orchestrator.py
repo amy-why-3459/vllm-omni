@@ -93,6 +93,7 @@ from vllm_omni.engine.orchestrator_monitor import (
     create_orch_monitor,
     replica_key,
 )
+from vllm_omni.engine.output_dispatcher import OutputDispatcher
 from vllm_omni.engine.serialization import serialize_additional_information
 from vllm_omni.engine.shared_request_queue import SharedRequestQueue
 from vllm_omni.engine.stage_client import DiffusionSubmitKwargs
@@ -105,6 +106,7 @@ from vllm_omni.metrics import definitions as metric_defs
 from vllm_omni.metrics.prometheus import OmniRequestCounter
 from vllm_omni.metrics.stat_logger import OmniPrometheusStatLogger
 from vllm_omni.metrics.utils import DIFFUSION_METRICS_ONLY_REQUEST_ID
+from vllm_omni.native_control import control
 from vllm_omni.outputs import OmniRequestOutput, StagePostWarmupMemoryStats
 from vllm_omni.tracing import RequestTrace
 
@@ -588,6 +590,7 @@ class OrchestratorBase:
             self._dit_load_fail_count: dict[tuple[int, int], int] = {}
 
         self._membership = membership_controller
+        self._forwarding_plan = None
 
     def _init_metrics_state(
         self,
@@ -1686,7 +1689,7 @@ class OrchestratorBase:
         task churn) is removed. Diffusion stages keep their nowait-poll contract
         via a per-pool poller task feeding the same queue.
         """
-        ready_q: asyncio.Queue[tuple[float, str, int, int, Any]] = asyncio.Queue()
+        dispatch = OutputDispatcher(self._shutdown_event, _ORCH_READER_RECONCILE_INTERVAL_S)
         readers: dict[tuple[int, int], tuple[asyncio.Task, Any]] = {}
         pollers: dict[int, asyncio.Task] = {}
         reaped: list[asyncio.Task] = []
@@ -1705,12 +1708,12 @@ class OrchestratorBase:
                     if raw_outputs is None:
                         await asyncio.sleep(0.001)
                         continue
-                    await ready_q.put((_time.perf_counter(), "llm", stage_id, replica_id, raw_outputs))
-                    self._orch_monitor.set_dispatch_queue_size(ready_q.qsize())
+                    depth = dispatch.queue.push((_time.perf_counter(), "llm", stage_id, replica_id, raw_outputs))
+                    self._orch_monitor.set_dispatch_queue_size(depth)
             except asyncio.CancelledError:
                 raise
             except BaseException as e:  # noqa: BLE001 - routed to the dispatcher
-                await ready_q.put((_time.perf_counter(), "error", stage_id, replica_id, e))
+                dispatch.queue.push((_time.perf_counter(), "error", stage_id, replica_id, e))
 
         async def _diffusion_poller(stage_id: int, pool: StagePool) -> None:
             try:
@@ -1720,18 +1723,18 @@ class OrchestratorBase:
                         try:
                             output = pool.poll_diffusion_output(replica_id)
                         except EngineDeadError as e:
-                            await ready_q.put((_time.perf_counter(), "error", stage_id, replica_id, e))
+                            dispatch.queue.push((_time.perf_counter(), "error", stage_id, replica_id, e))
                             continue
                         if output is None:
                             continue
-                        await ready_q.put((_time.perf_counter(), "diffusion", stage_id, replica_id, output))
-                        self._orch_monitor.set_dispatch_queue_size(ready_q.qsize())
+                        depth = dispatch.queue.push((_time.perf_counter(), "diffusion", stage_id, replica_id, output))
+                        self._orch_monitor.set_dispatch_queue_size(depth)
                         got = True
                     await asyncio.sleep(0 if got else 0.001)
             except asyncio.CancelledError:
                 raise
             except BaseException as e:  # noqa: BLE001 - routed to the dispatcher
-                await ready_q.put((_time.perf_counter(), "error", stage_id, -1, e))
+                dispatch.queue.push((_time.perf_counter(), "error", stage_id, -1, e))
 
         def _reconcile_readers() -> None:
             """Track available replicas: spawn/reap LLM readers and diffusion pollers.
@@ -1814,17 +1817,7 @@ class OrchestratorBase:
         # of the next periodic tick. Reconcile runs in the dispatcher, so it
         # still waits behind an in-flight output routing await. The periodic
         # reconcile stays as the backstop for anything that bypasses the pool API.
-        reconcile_event = asyncio.Event()
-        loop = asyncio.get_running_loop()
-
-        def _wake_reconcile() -> None:
-            # Thread-safe so a pool mutated off the orchestrator loop still wakes us.
-            loop.call_soon_threadsafe(reconcile_event.set)
-
-        shutdown_task = asyncio.create_task(self._shutdown_event.wait(), name="orch-shutdown-wait")
-        reconcile_task = asyncio.create_task(reconcile_event.wait(), name="orch-reconcile-wait")
-        pending_get: asyncio.Task | None = None
-        next_reconcile = _time.monotonic() + _ORCH_READER_RECONCILE_INTERVAL_S
+        _wake_reconcile = dispatch.queue.membership_changed
         try:
             for pool in self.stage_pools:
                 pool.membership_listener = _wake_reconcile
@@ -1839,38 +1832,20 @@ class OrchestratorBase:
             )
 
             while not self._shutdown_event.is_set():
-                if pending_get is None:
-                    pending_get = asyncio.create_task(ready_q.get(), name="orch-dispatch-get")
-                done, _ = await asyncio.wait(
-                    {pending_get, shutdown_task, reconcile_task},
-                    timeout=max(0.0, next_reconcile - _time.monotonic()),
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                if shutdown_task in done:
+                stopped, reconcile, idle, event, queued = await dispatch.next()
+                if stopped:
                     return
-                # Reconcile on a wall-clock schedule, not only when the queue
-                # goes idle: under continuous traffic `asyncio.wait` returns on
-                # every output and a timeout-only reconcile would never fire,
-                # so a replica that registers at runtime would never get a
-                # reader and its outputs would never drain.
-                if reconcile_task in done:
-                    reconcile_event.clear()
-                    reconcile_task = asyncio.create_task(reconcile_event.wait(), name="orch-reconcile-wait")
-                    next_reconcile = _time.monotonic() + _ORCH_READER_RECONCILE_INTERVAL_S
+                if reconcile:
                     _reconcile_readers()
-                elif _time.monotonic() >= next_reconcile:
-                    next_reconcile = _time.monotonic() + _ORCH_READER_RECONCILE_INTERVAL_S
-                    _reconcile_readers()
-                if pending_get not in done:
-                    if not done:
+                if event is None:
+                    if idle:
                         self._orch_monitor.note_loop(idle=True)
                     continue
-                enqueued_at, kind, stage_id, replica_id, payload = pending_get.result()
-                pending_get = None
+                enqueued_at, kind, stage_id, replica_id, payload = event
                 dispatch_wait_ms = max((_time.perf_counter() - enqueued_at) * 1000.0, 0.0)
                 # Record the queue after dequeue so the gauge reflects work
                 # still waiting for dispatch rather than producer-side depth.
-                self._orch_monitor.set_dispatch_queue_size(ready_q.qsize())
+                self._orch_monitor.set_dispatch_queue_size(queued)
 
                 if kind == "error":
                     # replica_id < 0 means the failure was raised by a poller
@@ -1947,10 +1922,6 @@ class OrchestratorBase:
             for pool in self.stage_pools:
                 if pool.membership_listener is _wake_reconcile:
                     pool.membership_listener = None
-            shutdown_task.cancel()
-            reconcile_task.cancel()
-            if pending_get is not None:
-                pending_get.cancel()
             reader_tasks = [task for task, _ in readers.values()]
             poller_tasks = list(pollers.values())
             for task in (*reader_tasks, *poller_tasks):
@@ -1958,10 +1929,7 @@ class OrchestratorBase:
             # `reaped` holds readers/pollers retired mid-run (client swap,
             # eviction, stage teardown). They were cancelled but never awaited,
             # so gather them here too rather than leaving dangling tasks.
-            cleanup = [shutdown_task, reconcile_task, *reader_tasks, *poller_tasks, *reaped]
-            if pending_get is not None:
-                cleanup.append(pending_get)
-            await asyncio.gather(*cleanup, return_exceptions=True)
+            await asyncio.gather(dispatch.close(), *reader_tasks, *poller_tasks, *reaped, return_exceptions=True)
 
     async def _route_capture_step(self, stage_id: int, eco: Any, req_state: Any, segment_finished: bool) -> None:
         """Hand one step's action-capture payload to the request's session.
@@ -2875,6 +2843,17 @@ class OrchestratorBase:
         if target_stage_id is not None:
             return int(target_stage_id)
         stage_metadata = getattr(self, "stage_metadata", None) or ()
+        if (
+            control is not None
+            and 0 <= src_stage_id < len(self.stage_pools)
+            and len(stage_metadata) == len(self.stage_pools)
+        ):
+            plan = getattr(self, "_forwarding_plan", None)
+            if plan is None:
+                inputs = [getattr(stage, "engine_input_source", None) or [] for stage in stage_metadata]
+                auxiliary = [self._is_auxiliary_stage(stage) for stage in range(len(self.stage_pools))]
+                plan = self._forwarding_plan = control.forwarding_plan(inputs, auxiliary)
+            return plan[src_stage_id]
         for candidate in range(src_stage_id + 1, len(stage_metadata)):
             if self._is_auxiliary_stage(candidate):
                 continue

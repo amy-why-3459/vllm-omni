@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
 import json
 import logging
@@ -9,12 +9,14 @@ from typing import Any
 
 import zmq
 
+from vllm_omni.native_control import control
+
 from .messages import ReplicaInfo, ReplicaList, ReplicaStatus
 
 logger = logging.getLogger(__name__)
 
 
-class OmniCoordClientForHub:
+class PythonCoordClientForHub:
     """Client for AsyncOmni side to receive replica list updates.
 
     This client maintains a SUB socket connected to OmniCoordinator's PUB
@@ -162,3 +164,47 @@ class OmniCoordClientForHub:
         self._closed = True
         self._stop_event.set()
         self._thread.join(timeout=1.0)
+
+
+class RustCoordClientForHub:
+    """Adapt the Rust subscriber's immutable routing view to the public Python schema."""
+
+    def __init__(self, coord_zmq_addr: str) -> None:
+        if control is None:
+            raise RuntimeError("Rust control extension is disabled")
+        self._client = control.CoordinatorClient(coord_zmq_addr)
+
+    def _snapshot(self, stage_id: int | None) -> ReplicaList:
+        timestamp, rows = self._client.snapshot(stage_id)
+        replicas = [
+            ReplicaInfo(input_addr, output_addr, stage, ReplicaStatus(status), queue, heartbeat, registered)
+            for input_addr, output_addr, stage, status, queue, heartbeat, registered in rows
+        ]
+        return ReplicaList(replicas, timestamp)
+
+    def get_replica_list(self) -> ReplicaList:
+        return self._snapshot(None)
+
+    def get_replicas_for_stage(self, stage_id: int) -> ReplicaList:
+        return self._snapshot(stage_id)
+
+    def close(self) -> None:
+        self._client.close()
+
+
+class OmniCoordClientForHub:
+    """Process-selected subscriber shared by membership and stage routing."""
+
+    def __init__(self, coord_zmq_addr: str) -> None:
+        self._backend: PythonCoordClientForHub | RustCoordClientForHub = (
+            PythonCoordClientForHub(coord_zmq_addr) if control is None else RustCoordClientForHub(coord_zmq_addr)
+        )
+
+    def get_replica_list(self) -> ReplicaList:
+        return self._backend.get_replica_list()
+
+    def get_replicas_for_stage(self, stage_id: int) -> ReplicaList:
+        return self._backend.get_replicas_for_stage(stage_id)
+
+    def close(self) -> None:
+        self._backend.close()

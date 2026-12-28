@@ -88,6 +88,12 @@ loops share the routing and terminal handling described below.
 
 ## Ownership boundary
 
+Native mode compiles the online stage forwarding table once per orchestrator.
+Declared downstream inputs take precedence over sequential forwarding and the
+plan skips auxiliary duplex stages. The Rust library also provides a
+completion-driven DAG executor for in-process clients. Its worker interface
+accepts stage outputs by reference and receives aborts when a request is dropped.
+
 This document owns `AsyncOmniEngine`, `Orchestrator`, request-state creation,
 cross-stage routing, output ordering, companion tracking, control/RPC
 correlation, cancellation propagation, and terminal-state convergence.
@@ -236,6 +242,11 @@ request failures retain retryable classification; duplex session termination
 keeps its existing semantics.
 
 ## Promotion gate
+
+In native mode, the event-driven orchestration loop uses the Rust
+`Dispatcher` to queue opaque stage outputs and arbitrate membership
+changes, periodic reconciliation and shutdown. Python stage pools submit
+and consume the original objects on the engine event loop.
 
 - Demonstrate one terminal outcome per request across success, abort,
   request-scoped failure, and fatal engine failure.
