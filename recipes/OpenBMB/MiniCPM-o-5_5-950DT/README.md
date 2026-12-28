@@ -15,14 +15,14 @@ device placement, autocast and reference loading. These dependencies and the med
 
 ## Serving
 
-Use commit `82834bd924dabe1db7cb465597a1fe3ad677c624` for Turn and the duplex snapshot
+Use commit `82834bd924dabe1db7cb465597a1fe3ad677c624` for Turn and `e400b15ecaf79c74c8483eb563157238b148f3fe`
 for the realtime endpoint. The first device runs the BF16 Thinker. The second runs the Talker and
 all Code2Wav replicas. Repeated device indices designate processes sharing one device.
 Run one mode at a time from the repository root. Set `MODEL_PATH` to the local checkpoint and
-expose the two reserved devices as logical devices 0 and 1.
+expose the two reserved devices as logical devices 0 and 1. Set `mode=turn` for Turn.
 
 ```bash
-mode=duplex  # Use turn on the Turn commit.
+mode=duplex
 export VLLM_TARGET_DEVICE=npu VLLM_OMNI_TARGET_DEVICE=npu
 export VLLM_OMNI_MINICPMO_5_5_SESSION_MODE="$mode"
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=4
@@ -44,3 +44,79 @@ vllm-omni serve "$MODEL_PATH" --omni --trust-remote-code --host 127.0.0.1 \
   runners for vision and text sampling. It assumes frozen inference weights.
   The benchmark exercises the configured A5 paths only. No validation on other devices, training,
   online weight updates, speaker similarity or speech recognition accuracy is implied.
+
+## Client commands
+
+Use the same checkout and environment as the matching server. Set `DATASET_PATH` to the directory containing
+`en/meta.lst` for Seed-TTS or to the `PR_correction.jsonl` manifest for Omni-DuplexEval, with its local media.
+Run the applicable block in a fresh Bash shell after the corresponding health check succeeds.
+
+### Seed-TTS
+
+```bash
+set -eo pipefail
+set -u
+: "${MODEL_PATH:?Set MODEL_PATH to the local 5.5 checkpoint}"
+: "${DATASET_PATH:?Set DATASET_PATH}"
+RUN="${RESULT_DIR:-$PWD/bench-results-$(date +%Y%m%d-%H%M%S)}"
+mkdir -p "$RUN"
+RUN="$(cd "$RUN" && pwd)"
+port="${PORT:-24385}"
+export VLLM_OMNI_MINICPMO_5_5_SESSION_MODE=turn
+for count in ${COUNTS:-"128 1088"};do
+ for n in $count;do
+  dir="$RUN/seed$n"; mkdir -p "$dir"
+  echo "BENCH seed$n $(date -Iseconds)"
+  timeout 1800s vllm-omni bench serve --omni --host 127.0.0.1 --port "$port" --model "$MODEL_PATH" --trust-remote-code --backend openai-chat-omni \
+   --endpoint /v1/chat/completions --dataset-name seed-tts --dataset-path "$DATASET_PATH" --seed-tts-locale en --no-oversample --disable-shuffle --num-prompts "$n" --max-concurrency 64 --num-warmups 0 --ready-check-timeout-sec 0 \
+   --extra-body '{"modalities":["text","audio"],"chat_template_kwargs":{"enable_thinking":false,"use_tts_template":true}}' \
+   --percentile-metrics ttft,audio_ttfp,audio_rtf,e2el,audio_duration --metric-percentiles 50,95,99 --omni-request-timeout-s 240 --save-result --save-detailed --result-dir "$dir" --result-filename results.json >"$dir/client.log" 2>&1
+ done
+done
+```
+
+### Omni-DuplexEval
+
+```bash
+set -eo pipefail
+set -u
+: "${MODEL_PATH:?Set MODEL_PATH to the local 5.5 checkpoint}"
+: "${DATASET_PATH:?Set DATASET_PATH}"
+RUN="${RESULT_DIR:-$PWD/bench-results-$(date +%Y%m%d-%H%M%S)}"
+mkdir -p "$RUN"
+RUN="$(cd "$RUN" && pwd)"
+port="${PORT:-24385}"
+export VLLM_OMNI_MINICPMO_5_5_SESSION_MODE=duplex
+COUNTS=${COUNTS:-"16 120"}
+for n in $COUNTS;do
+ bench="$RUN/duplex$n"
+ mkdir -p "$bench"
+ echo "BENCH duplex$n $(date -Iseconds)"
+ data="$bench/pr_correction.jsonl"
+ python - "$DATASET_PATH" "$n" "$data" <<'PY'
+import json,sys
+from pathlib import Path
+ids='0,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17,18,20,21,22,23,24,25,26,27,28,29,31,32,33,34,35,36,38,39,40,41,42,43,44,45,46,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,72,74,75,76,77,78,79,80,81,82,84,85,86,87,90,92,93,94,95,96,97,98,99,100,101,102,103,104,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132'.split(',')[:int(sys.argv[2])]
+rows={str(row['id']):row for row in map(json.loads,open(sys.argv[1]))}
+with open(sys.argv[3],"w") as f:
+ for i in ids:
+  r=rows[i]
+  for k in ('question_audio','video'):
+   p=Path(r[k])
+   if not p.is_absolute():p=Path(sys.argv[1]).resolve().parent/p
+   assert p.is_file(),p
+   r[k]=str(p)
+  print(json.dumps(r),file=f)
+PY
+ timeout 2100s vllm-omni bench serve --omni --backend openai-realtime-duplex \
+ --dataset-name omni-duplex-eval --dataset-path "$data" --model "$MODEL_PATH" \
+ --base-url "http://127.0.0.1:$port" --endpoint /v1/realtime --trust-remote-code \
+ --duplex-eval-ref-audio "$MODEL_PATH/assets/ref_audio_en.wav" \
+ --duplex-eval-response-root "$bench/responses" --duplex-eval-split PR_correction \
+ --num-prompts "$n" --max-concurrency 16 --num-warmups 0 --disable-shuffle \
+ --duplex-eval-fps 1 --duplex-eval-mix question --duplex-metric-aggregation response \
+ --extra-body '{"unit_receipts":true}' --ready-check-timeout-sec 0 --omni-request-timeout-s 900 \
+ --percentile-metrics ttft,audio_ttfp,audio_rtf,e2el,audio_duration --metric-percentiles 50,95,99 \
+ --result-dir "$bench" --result-filename results.json --save-result --save-detailed >"$bench/client.log" 2>&1
+done
+```

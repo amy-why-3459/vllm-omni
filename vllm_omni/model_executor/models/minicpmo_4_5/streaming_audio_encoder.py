@@ -557,7 +557,6 @@ class StreamingAudioGraphEncoder:
         self._mel = zeros((batch, int(self.encoder.config.num_mel_bins), self.unit_frames))
         self._cache = zeros((len(self.encoder.layers), 2, batch, total, self.embed_dim))
         if self._fia:
-            # Contiguous per-bucket inverted bool masks (True = masked out) for Ascend 950 BSND FIA.
             self._fia_masks = {
                 cache_len: torch.zeros(
                     (batch, 1, self.unit_length, cache_len + self.unit_length),
