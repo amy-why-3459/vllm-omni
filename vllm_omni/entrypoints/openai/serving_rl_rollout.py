@@ -127,7 +127,7 @@ class ServingRLRollout:
         assert self.native_service is not None
         body = request.model_dump_json().encode() if request is not None else None
         code, data = await self.native_service.request(operation, session_id, body)
-        if operation != "step" and code >= 400:
+        if code >= 400:
             if code == 404:
                 raise RolloutSessionNotFoundError(session_id)
             if code == 410:
@@ -138,12 +138,15 @@ class ServingRLRollout:
             raise ValueError(message)
         return data
 
-    async def _predict_rollout(self, payload: bytes, session_id: str, reset: bool) -> bytes:
+    async def _predict_rollout(self, payload: bytes | RolloutStepRequest, session_id: str, reset: bool) -> bytes:
         # Cancellation can leave asynchronous worker cleanup in progress
         # after the native request has released its session.
         async with self._worker_locks.setdefault(session_id, asyncio.Lock()):
-            obs, action = json.loads(payload)
-            robot_obs = _merge_action_into_obs(Observation.model_validate(obs), Action.model_validate(action))
+            if isinstance(payload, bytes):
+                obs, action = json.loads(payload)
+                robot_obs = _merge_action_into_obs(Observation.model_validate(obs), Action.model_validate(action))
+            else:
+                robot_obs = _merge_action_into_obs(payload.observation, payload.action)
             video = await self._infer_world_model(obs=robot_obs, session_id=session_id, reset=reset)
             return json.dumps(_encode_video_output(video)).encode()
 
@@ -215,7 +218,8 @@ class ServingRLRollout:
         req: RolloutStepRequest,
     ) -> RolloutStepResponse:
         if self.native_service is not None:
-            return RolloutStepResponse.model_validate_json(await self._native_request("step", session_id, req))
+            result = await self.native_service.step(session_id, req.step_id, req.use_session_context, req)
+            return RolloutStepResponse.model_validate_json(result)
         try:
             session = await self._store.get(session_id)
         except RolloutSessionNotFoundError:

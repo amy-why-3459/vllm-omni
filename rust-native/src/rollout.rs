@@ -34,25 +34,19 @@ impl Drop for PendingPrediction {
     }
 }
 
-impl WorldModel for Worker {
-    fn model_name(&self) -> Option<&str> {
-        self.name.as_deref()
-    }
-    async fn predict(
+impl Worker {
+    async fn predict_object(
         &self,
-        observation: Value,
-        action: Value,
+        input: Py<PyAny>,
         session: &str,
         reset: bool,
     ) -> Result<Value, InferenceError> {
-        let input = serde_json::to_vec(&(observation, action))
-            .map_err(|err| InferenceError::Invalid(err.to_string()))?;
         let invoke = Python::attach(|py| {
             let locals = aio::get_current_locals(py)?;
-            let call = self.adapter.bind(py).call_method1(
-                "_predict_rollout",
-                (PyBytes::new(py, &input), session, reset),
-            )?;
+            let call = self
+                .adapter
+                .bind(py)
+                .call_method1("_predict_rollout", (input, session, reset))?;
             let asyncio = py.import("asyncio")?;
             let event_loop = locals.event_loop(py);
             let context = locals.context(py).call_method0("copy")?;
@@ -94,6 +88,29 @@ impl WorldModel for Worker {
                 .map_err(|err| InferenceError::Failed(err.to_string()))
         })
     }
+}
+
+impl WorldModel for Worker {
+    fn model_name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+    async fn predict(
+        &self,
+        observation: Value,
+        action: Value,
+        session: &str,
+        reset: bool,
+    ) -> Result<Value, InferenceError> {
+        let input = serde_json::to_vec(&(observation, action))
+            .map_err(|err| InferenceError::Invalid(err.to_string()))?;
+        self.predict_object(
+            Python::attach(|py| PyBytes::new(py, &input).into_any().unbind()),
+            session,
+            reset,
+        )
+        .await
+    }
+
     async fn release(&self, session: &str) {
         let call = Python::attach(|py| {
             let locals = aio::get_current_locals(py)?;
@@ -146,15 +163,6 @@ impl RolloutService {
                     serde_json::from_slice(body)
                         .map_err(|err| PyValueError::new_err(err.to_string()))?,
                 ),
-                "step" => {
-                    service
-                        .step(
-                            &session,
-                            serde_json::from_slice(body)
-                                .map_err(|err| PyValueError::new_err(err.to_string()))?,
-                        )
-                        .await
-                }
                 "status" => service.status(&session).await,
                 "reset" => service.reset(&session).await,
                 "close" => service.close(&session).await,
@@ -167,6 +175,28 @@ impl RolloutService {
                 reply.0.as_u16(),
                 Python::attach(|py| PyBytes::new(py, &data).unbind()),
             ))
+        })
+    }
+    fn step<'py>(
+        &self,
+        py: Python<'py>,
+        session: String,
+        step_id: u64,
+        contextual: bool,
+        request: Py<PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let service = Arc::clone(&self.0);
+        aio::future_into_py(py, async move {
+            let worker = service.model.as_ref().expect("Python service has a model");
+            let reply = service
+                .step_with(&session, step_id, contextual, |id, reset| async move {
+                    worker.predict_object(request, &id, reset).await
+                })
+                .await
+                .unwrap_or_else(|err| err);
+            let data = serde_json::to_vec(&reply.1)
+                .map_err(|err| PyValueError::new_err(err.to_string()))?;
+            Ok(Python::attach(|py| PyBytes::new(py, &data).unbind()))
         })
     }
 }

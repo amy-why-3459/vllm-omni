@@ -108,6 +108,17 @@ async def test_close_session(serving):
 
 
 @pytest.mark.asyncio
+async def test_python_step_keeps_worker_owned_observation(serving):
+    camera = np.zeros((4, 4, 3), dtype=np.uint8)
+    sess = await serving.create_session(CreateSessionRequest(model="dreamzero"))
+    request = RolloutStepRequest(
+        step_id=0, observation=Observation(extra={"observation/camera": camera}), action=Action()
+    )
+    assert (await serving.step(sess.session_id, request)).error is None
+    assert serving._openpi.build_request.call_args.args[0]["observation/camera"] is camera
+
+
+@pytest.mark.asyncio
 async def test_successful_step_advances_committed_step_id(serving):
     sess = await serving.create_session(CreateSessionRequest(model="dreamzero", mode="world_model_env"))
     req = RolloutStepRequest(

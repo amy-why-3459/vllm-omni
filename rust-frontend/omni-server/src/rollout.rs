@@ -179,8 +179,32 @@ impl<M: WorldModel> Rollouts<M> {
     }
     pub async fn step(&self, id: &str, req: StepRequest) -> Result<Reply, Reply> {
         let worker = self.worker()?;
-        let step = req.step_id;
-        let guard = match self.sessions.begin(id, step, req.use_session_context).await {
+        self.step_with(
+            id,
+            req.step_id,
+            req.use_session_context,
+            |engine_id, reset| async move {
+                worker
+                    .predict(req.observation.into(), req.action.into(), &engine_id, reset)
+                    .await
+            },
+        )
+        .await
+    }
+
+    /// Advance a session with a worker that retains its input in-process.
+    pub async fn step_with<F, R>(
+        &self,
+        id: &str,
+        step: u64,
+        contextual: bool,
+        predict: F,
+    ) -> Result<Reply, Reply>
+    where
+        F: FnOnce(String, bool) -> R,
+        R: Future<Output = Result<Value, InferenceError>>,
+    {
+        let guard = match self.sessions.begin(id, step, contextual).await {
             Ok(guard) => guard,
             Err(e) => {
                 let (status, code, message) = match e.kind {
@@ -224,19 +248,12 @@ impl<M: WorldModel> Rollouts<M> {
             }
         };
         let start = Instant::now();
-        let engine_id = if req.use_session_context {
+        let engine_id = if contextual {
             id.to_owned()
         } else {
             format!("{id}:stateless")
         };
-        let result = worker
-            .predict(
-                req.observation.into(),
-                req.action.into(),
-                &engine_id,
-                guard.reset_worker(),
-            )
-            .await;
+        let result = predict(engine_id, guard.reset_worker()).await;
         let reply = match result {
             Ok(obs) => step_reply(
                 step,
