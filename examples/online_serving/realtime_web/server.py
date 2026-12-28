@@ -784,7 +784,6 @@ def build_app(
         }[profile]
     )
     app = FastAPI(title="Omni Realtime Web UI")
-    index_path = APP_DIR / "index.html"
     app_version_hash = hashlib.sha256()
     for asset_path in (
         STATIC_DIR / "app.js",
@@ -803,8 +802,7 @@ def build_app(
         encoded = base64.b64encode(ref_path.read_bytes()).decode("ascii")
         ref_audio_uri = f"data:audio/wav;base64,{encoded}"
 
-    @app.get("/", response_class=HTMLResponse)
-    def index() -> HTMLResponse:
+    def render_page(index_path: Path) -> HTMLResponse:
         config = json.dumps(
             {
                 "model": model,
@@ -824,6 +822,14 @@ def build_app(
             .replace("__FULL_DUPLEX_APP_VERSION__", app_version)
         )
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> HTMLResponse:
+        return render_page(APP_DIR / "index.html")
+
+    @app.get("/2048", response_class=HTMLResponse)
+    def game_2048() -> HTMLResponse:
+        return render_page(APP_DIR / "2048.html")
 
     @app.get("/healthz")
     def healthz() -> Response:

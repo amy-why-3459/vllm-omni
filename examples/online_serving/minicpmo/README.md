@@ -10,6 +10,8 @@ capability boundary, and validation scope, see
 `DuplexClient` API and the `/v1/realtime?duplex=1` wire protocol, see
 [`docs/serving/realtime_duplex_api.md`](../../../docs/serving/realtime_duplex_api.md).
 
+For the MiniCPM-o 5.5 browser game, see [Voice-controlled 2048](../realtime_web/README.md#minicpm-o-55-voice-controlled-2048).
+
 ## Installation
 
 Install vLLM-Omni with the MiniCPM-o Code2Wav dependency:

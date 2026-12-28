@@ -39,6 +39,18 @@ def test_join_ws_url_preserves_realtime_query():
     )
 
 
+def test_2048_serves_game_and_injects_the_configured_realtime_connection():
+    client = TestClient(build_app(model="test-game", public_realtime_url="wss://proxy.example.test/v1/realtime"))
+    game = client.get("/2048")
+    assert game.status_code == 200
+    assert '"model": "test-game"' in game.text
+    assert '"realtimePath": "wss://proxy.example.test/v1/realtime"' in game.text
+    assert "__FULL_DUPLEX_CONFIG__" not in game.text
+    assert game.headers["cache-control"] == "no-store"
+    for asset in ("game.mjs", "board.mjs", "realtime.mjs", "voice.mjs", "game.css", "pilot.svg"):
+        assert client.get(f"/static/2048/{asset}").status_code == 200
+
+
 def test_personaplex_profile_serves_its_assets_and_default_model():
     client = TestClient(build_app(profile="personaplex-native"))
     index = client.get("/")

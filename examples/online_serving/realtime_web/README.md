@@ -48,6 +48,59 @@ audio timeline. This is a display heuristic: short replies may share a row,
 and long pauses within a reply may split it. It does not cancel generation or
 clear playback, and network delays alone do not create rows.
 
+## MiniCPM-o 5.5 voice-controlled 2048
+
+Start the shared UI from the repository root and open
+[the game](http://127.0.0.1:7868/2048). Forward port 7868 when using a remote
+machine. The browser uses the existing WebSocket proxy. Manual play works
+without a model, a microphone or a GPU.
+
+```bash
+python -m examples.online_serving.realtime_web --host 127.0.0.1 --port 7868 \
+    --model minicpmo-5.5 --ws-backend ws://127.0.0.1:18248
+```
+
+For AI play or voice input, run the
+[MiniCPM-o 5.5 duplex server](../../../docs/serving/realtime_duplex_api.md#minicpm-o-55)
+in a second terminal. Set `MODEL_PATH` to a trusted checkpoint containing
+`fc_protocol.py`. The default deployment requires two large-memory CUDA GPUs.
+Use your GPU scheduler on a shared host. If a compatible server is running
+already, point the UI at it and match its served model name.
+
+```bash
+vllm-omni serve "$MODEL_PATH" --omni --trust-remote-code \
+    --host 127.0.0.1 --port 18248 --served-model-name minicpmo-5.5 \
+    --parallel-stage-init --stage-init-timeout 1800 --init-timeout 3000
+```
+
+- Use arrow keys, WASD, the on-screen buttons or swipes. Equal neighbors
+  merge once per move. The opening pair is 2 and 4. The preview shows what
+  will spawn after the next valid move. Press Z to undo one move.
+- Choose **AI 接管** to let MiniCPM-o play the current board. The three speed
+  settings pace observations. Inference can take longer than the selected
+  interval. A manual move takes control immediately.
+- Choose **开启语音** on localhost or HTTPS and allow microphone access.
+  Give one command at a time, for example “向左移动” (left), “你自己玩吧”
+  (play automatically), “再快一点” (faster), “慢一点” (slower) or “暂停游戏”
+  (pause). Pausing by voice leaves the mic open for further commands.
+  Check the status below the model name. Noise and recognition errors can
+  cause missed or incorrect moves. Escape stops AI play and closes the mic.
+
+Each observation pairs a JPEG with one second of mono 16 kHz PCM16.
+For automatic moves the browser sends the settled board with legal directions
+and silent audio. With the microphone enabled, a local energy gate groups
+speech into commands. During speech the browser suspends automatic moves
+and replaces the board image with a listening or command prompt.
+The page never captures the desktop or the camera. It requests text and
+tool calls only. It validates each call against the current task, executes
+at most one action per observation, and returns the result by call ID.
+The next frame waits for `input_audio_buffer.processed`. Long games start a
+fresh session after 180 observations to bound model context without resetting
+the board. Only the best score is saved in local storage.
+
+Run `node --test tests/examples/test_realtime_2048.mjs` from the repository
+root for board, microphone and protocol tests.
+
 ## MiniCPM: existing command stays valid
 
 Start your MiniCPM backend using the [existing deployment instructions](../minicpmo/README.md), then:

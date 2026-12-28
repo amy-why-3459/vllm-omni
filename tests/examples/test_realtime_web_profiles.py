@@ -16,7 +16,12 @@ def test_realtime_profiles_and_shell_lifecycle():
         pytest.skip("node is required for browser protocol tests")
     assert node is not None
     subprocess.run(
-        [node, "--test", str(Path(__file__).with_suffix(".cjs"))],
+        [
+            node,
+            "--test",
+            str(Path(__file__).with_suffix(".cjs")),
+            str(Path(__file__).with_name("test_realtime_2048.mjs")),
+        ],
         check=True,
         capture_output=True,
         text=True,
