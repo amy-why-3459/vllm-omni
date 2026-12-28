@@ -96,22 +96,65 @@ fn runtime_error(err: PyErr) -> RuntimeError {
     RuntimeError
 }
 
-impl Management for PythonRuntime {
-    async fn health(&self) -> Result<EngineHealth, RuntimeError> {
-        let result = self.query("health").await.map_err(runtime_error)?;
+impl PythonRuntime {
+    async fn fetch_health(&self) -> PyResult<EngineHealth> {
+        let result = self.query("health").await?;
         Python::attach(|py| match result.bind(py).extract::<Option<bool>>()? {
             Some(true) => Ok(EngineHealth::Ready),
             Some(false) => Ok(EngineHealth::Dead),
             None => Ok(EngineHealth::Uninitialized),
         })
-        .map_err(runtime_error)
+    }
+
+    async fn fetch_model_list(&self) -> PyResult<serde_json::Value> {
+        let result = self.query("models_json").await?;
+        Python::attach(|py| {
+            let bytes = result.bind(py).cast::<PyBytes>()?;
+            serde_json::from_slice(bytes.as_bytes())
+                .map_err(|err| PyValueError::new_err(err.to_string()))
+        })
+    }
+}
+
+impl Management for PythonRuntime {
+    async fn health(&self) -> Result<EngineHealth, RuntimeError> {
+        self.fetch_health().await.map_err(runtime_error)
     }
 
     async fn models(&self) -> Result<Vec<serde_json::Value>, RuntimeError> {
-        let result = self.query("models_json").await.map_err(runtime_error)?;
-        let bytes: Vec<u8> = Python::attach(|py| result.extract(py)).map_err(runtime_error)?;
-        serde_json::from_slice(&bytes).map_err(|_| RuntimeError)
+        let mut data = self.model_list().await?;
+        serde_json::from_value(data["data"].take()).map_err(|_| RuntimeError)
     }
+
+    async fn model_list(&self) -> Result<serde_json::Value, RuntimeError> {
+        self.fetch_model_list().await.map_err(runtime_error)
+    }
+}
+
+#[pyfunction]
+pub fn management_reply<'py>(
+    py: Python<'py>,
+    backend: Py<PyAny>,
+    health: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let runtime = PythonRuntime {
+        backend,
+        locals: aio::get_current_locals(py)?,
+        metadata: None,
+    };
+    aio::future_into_py(py, async move {
+        let (code, body) = if health {
+            vllm_omni::serving::health_response(runtime.fetch_health().await?)
+        } else {
+            (StatusCode::OK, runtime.fetch_model_list().await?)
+        };
+        let bytes =
+            serde_json::to_vec(&body).map_err(|err| PyValueError::new_err(err.to_string()))?;
+        Ok((
+            code.as_u16(),
+            Python::attach(|py| PyBytes::new(py, &bytes).unbind()),
+        ))
+    })
 }
 
 impl RobotPolicy for PythonRuntime {

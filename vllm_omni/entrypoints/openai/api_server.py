@@ -111,6 +111,7 @@ from vllm_omni.entrypoints.duplex.warmup import (
     startup_warmup_kind,
 )
 from vllm_omni.entrypoints.duplex_omni import DuplexOmni
+from vllm_omni.entrypoints.native_server import management_response
 from vllm_omni.entrypoints.openai import app_state as openai_app_state
 from vllm_omni.entrypoints.openai.app_state import (
     ENDPOINT_LOAD_METRICS_FORMAT_HEADER_LABEL,
@@ -276,6 +277,7 @@ from vllm_omni.entrypoints.serve.utils.routes import (
 from vllm_omni.entrypoints.utils import PureDiffusionLauncherAdapter, mark_serve_cli_args
 from vllm_omni.errors import OmniClientError
 from vllm_omni.inputs.data import OmniDiffusionSamplingParams, OmniTextPrompt, absorb_attention_schedule_extra_args
+from vllm_omni.native_control import control
 from vllm_omni.utils.forced_aligner import build_forced_aligner_config
 from vllm_omni.utils.tracking_parser import TrackingArgumentParser, TrackingNamespace
 
@@ -2333,6 +2335,8 @@ async def health(raw_request: Request) -> JSONResponse:
     engine_client = getattr(raw_request.app.state, "engine_client", None) or getattr(
         raw_request.app.state, "diffusion_engine", None
     )
+    if control is not None:
+        return await management_response(health=True, engine=engine_client)
     if engine_client is None:
         return JSONResponse(
             content={"status": "unhealthy", "reason": "No engine initialized"},
@@ -2362,6 +2366,8 @@ async def show_available_models(raw_request: Request) -> JSONResponse:
     OpenAIServingModels (LLM) or _DiffusionServingModels (pure diffusion).
     """
     handler = getattr(raw_request.app.state, "openai_serving_models", None)
+    if control is not None:
+        return await management_response(health=False, models=handler)
     if handler is not None:
         models = await handler.show_available_models()
         return JSONResponse(content=models.model_dump())

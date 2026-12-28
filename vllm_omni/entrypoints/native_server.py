@@ -7,6 +7,7 @@ import json
 import secrets
 from contextlib import asynccontextmanager
 
+from starlette.responses import JSONResponse
 from vllm.v1.engine.exceptions import EngineDeadError
 
 
@@ -46,15 +47,31 @@ class _ModelRuntime:
 
     async def models_json(self) -> bytes:
         if self.models is None:
-            return b"[]"
-        cards = (await self.models.show_available_models()).model_dump(mode="json")["data"]
-        return json.dumps(cards, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            return b'{"object":"list","data":[]}'
+        listing = (await self.models.show_available_models()).model_dump()
+        return json.dumps(listing, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
     async def infer(self, observation: bytes, session_id: str, reset: bool) -> bytes:
         from vllm_omni.entrypoints.motubrain2_codec import pack_message, unpack_message
 
         result = await self.robot.infer(unpack_message(observation), session_id=session_id, reset=reset)
         return pack_message(result)
+
+
+class _EncodedJSONResponse(JSONResponse):
+    def render(self, content: bytes) -> bytes:
+        return content
+
+
+async def management_response(*, health: bool, engine=None, models=None) -> JSONResponse:
+    from vllm_omni_control import management_reply
+
+    runtime = _ModelRuntime(engine, models, None)
+    try:
+        code, body = await management_reply(runtime, health)
+        return _EncodedJSONResponse(body, status_code=code)
+    finally:
+        await runtime.close()
 
 
 @asynccontextmanager

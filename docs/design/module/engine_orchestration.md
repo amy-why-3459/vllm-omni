@@ -244,9 +244,16 @@ keeps its existing semantics.
 ## Promotion gate
 
 In native mode, the event-driven orchestration loop uses the Rust
-`Dispatcher` to queue opaque stage outputs and arbitrate membership
+classifier-free guidance companion tracker to defer parents, retain outputs
+in role-registration order and expand aborts to dependent requests. Its
+`Dispatcher` queues opaque stage outputs and arbitrates membership
 changes, periodic reconciliation and shutdown. Python stage pools submit
 and consume the original objects on the engine event loop.
+
+Explicit single-stage calls use the Rust `stage_call::prepare` API to check
+the entry prompt or downstream continuation before invoking the selected
+worker. The Python API passes its original prompt and awaits the engine
+coroutine on the caller's loop, preserving cancellation and worker errors.
 
 - Demonstrate one terminal outcome per request across success, abort,
   request-scoped failure, and fatal engine failure.

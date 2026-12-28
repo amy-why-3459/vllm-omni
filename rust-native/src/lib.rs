@@ -6,10 +6,12 @@ use pyo3::prelude::*;
 use vllm_omni::coordinator::{CoordinatorClient as Client, ReplicaStatus as Status};
 use vllm_omni::duplex::{ReplayError as Error, ReplayJournal as Journal};
 
+mod companions;
 mod dispatch;
 mod pipeline;
 mod rollout;
 mod serving;
+mod stage_call;
 
 type ReplicaRow = (String, String, i64, &'static str, i64, f64, f64);
 
@@ -172,7 +174,8 @@ impl ReplayJournal {
 
 #[pymodule]
 fn vllm_omni_control(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("CONTROL_API_VERSION", 2)?;
+    module.add("CONTROL_API_VERSION", 3)?;
+    module.add_class::<companions::CfgCompanionTracker>()?;
     module.add_class::<RouteTable>()?;
     module.add_class::<dispatch::StageDispatcher>()?;
     module.add_class::<serving::RobotSession>()?;
@@ -182,5 +185,7 @@ fn vllm_omni_control(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<pipeline::Pipeline>()?;
     module.add_class::<rollout::RolloutService>()?;
     module.add_function(wrap_pyfunction!(serving::serve_local, module)?)?;
+    module.add_function(wrap_pyfunction!(serving::management_reply, module)?)?;
+    module.add_function(wrap_pyfunction!(stage_call::run_stage, module)?)?;
     Ok(())
 }

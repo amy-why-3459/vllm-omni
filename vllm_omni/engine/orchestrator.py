@@ -2783,13 +2783,7 @@ class OrchestratorBase:
                 or req_state.streaming.enabled
             )
         ):
-            if (
-                finished
-                and self._cfg_tracker.has_companions(req_id)
-                and not self._cfg_tracker.all_companions_done(req_id)
-            ):
-                self._cfg_tracker.defer_parent(req_id, output, stage_id)
-            else:
+            if not (finished and self._cfg_tracker.defer_if_waiting(req_id, output, stage_id)):
                 stage_params = req_state.sampling_params_list[stage_id]
                 final_only_finished = (
                     req_state.streaming.enabled
@@ -3287,9 +3281,7 @@ class OrchestratorBase:
             if (stage_id + 1) in req_state.stage_submit_ts:
                 continue
 
-            if self._cfg_tracker.has_companions(req_id) and not self._cfg_tracker.all_companions_done(req_id):
-                self._cfg_tracker.defer_parent(req_id, raw_output, stage_id)
-            else:
+            if not self._cfg_tracker.defer_if_waiting(req_id, raw_output, stage_id):
                 await self._forward_to_next_stage(req_id, stage_id, raw_output, req_state)
 
     def _build_pd_decode_params(self, req_id: str, sp: Any) -> Any:
@@ -3453,8 +3445,7 @@ class OrchestratorBase:
             # non-destructively BEFORE popping — a pop-then-redefer would lose
             # the partial outputs. all_companions_done is trustworthy here
             # because done-marking happens only after set_companion_output.
-            if self._cfg_tracker.has_companions(req_id) and not self._cfg_tracker.all_companions_done(req_id):
-                self._cfg_tracker.defer_parent(req_id, output, src_stage_id)
+            if self._cfg_tracker.defer_if_waiting(req_id, output, src_stage_id):
                 logger.info(
                     "[Orchestrator] req=%s: CFG companion outputs not all stashed yet; re-deferring parent",
                     req_id,

@@ -1,6 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
+
 import pytest
 
-from vllm_omni.engine.cfg_companion_tracker import CfgCompanionTracker
+from vllm_omni.engine.cfg_companion_tracker import CfgCompanionTracker, PythonCfgCompanionTracker
 
 pytestmark = [pytest.mark.core_model, pytest.mark.cpu]
 
@@ -61,7 +64,7 @@ def test_companion_completion_flushes_deferred_parent():
 
 
 def test_companion_completion_without_registered_parent_asserts():
-    tracker = CfgCompanionTracker()
+    tracker = PythonCfgCompanionTracker()
     tracker._companion_ids.add("req1__cfg_text")
     tracker._companion_to_parent["req1__cfg_text"] = "req1"
 

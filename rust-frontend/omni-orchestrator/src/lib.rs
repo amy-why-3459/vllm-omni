@@ -6,11 +6,13 @@
 
 use std::collections::VecDeque;
 
+pub mod companions;
 pub mod dispatch;
 pub mod forward;
 pub mod graph;
 pub mod pipeline;
 pub mod rollout;
+pub mod stage_call;
 
 struct Entry<T> {
     sequence: u64,

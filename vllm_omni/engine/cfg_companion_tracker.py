@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 """CFG companion request tracker for the Omni orchestrator.
 
 Encapsulates all bookkeeping for Classifier-Free Guidance companion
@@ -8,12 +10,14 @@ deferred forwarding, and cleanup).
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from vllm_omni.native_control import control
 
 logger = logging.getLogger(__name__)
 
 
-class CfgCompanionTracker:
+class PythonCfgCompanionTracker:
     """Manages CFG companion request lifecycle in the orchestrator scheduling loop."""
 
     def __init__(self) -> None:
@@ -109,6 +113,12 @@ class CfgCompanionTracker:
         }
         logger.debug("Parent %s deferred, waiting for CFG companions", parent_id)
 
+    def defer_if_waiting(self, parent_id: str, output: Any, stage_id: int) -> bool:
+        if self.all_companions_done(parent_id):
+            return False
+        self.defer_parent(parent_id, output, stage_id)
+        return True
+
     def pop_pending_parent(self, parent_id: str) -> dict[str, Any] | None:
         return self._pending_parents.pop(parent_id, None)
 
@@ -142,3 +152,9 @@ class CfgCompanionTracker:
                     all_request_ids.append(companion_id)
 
         return all_request_ids
+
+
+if TYPE_CHECKING or control is None:
+    CfgCompanionTracker = PythonCfgCompanionTracker
+else:
+    CfgCompanionTracker = control.CfgCompanionTracker

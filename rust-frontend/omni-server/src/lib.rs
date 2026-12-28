@@ -31,6 +31,10 @@ pub trait Management: Send + Sync + 'static {
     fn health(&self) -> impl Future<Output = Result<EngineHealth, RuntimeError>> + Send;
     /// The model cards in serving order, including backend-specific fields.
     fn models(&self) -> impl Future<Output = Result<Vec<Value>, RuntimeError>> + Send;
+
+    fn model_list(&self) -> impl Future<Output = Result<Value, RuntimeError>> + Send {
+        async { Ok(json!({"object":"list","data":self.models().await?})) }
+    }
 }
 
 /// An unexpected backend failure. The runtime owns logging its diagnostics.
@@ -50,8 +54,8 @@ pub fn management_routes<M: Management>(runtime: Arc<M>) -> Router {
         .with_state(runtime)
 }
 
-async fn health<M: Management>(State(runtime): State<Arc<M>>) -> Result<Response, RuntimeError> {
-    let (status, body) = match runtime.health().await? {
+pub fn health_response(health: EngineHealth) -> (StatusCode, Value) {
+    match health {
         EngineHealth::Ready => (StatusCode::OK, json!({"status":"healthy"})),
         EngineHealth::Dead => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -61,12 +65,14 @@ async fn health<M: Management>(State(runtime): State<Arc<M>>) -> Result<Response
             StatusCode::SERVICE_UNAVAILABLE,
             json!({"status":"unhealthy","reason":"No engine initialized"}),
         ),
-    };
+    }
+}
+
+async fn health<M: Management>(State(runtime): State<Arc<M>>) -> Result<Response, RuntimeError> {
+    let (status, body) = health_response(runtime.health().await?);
     Ok((status, Json(body)).into_response())
 }
 
 async fn models<M: Management>(State(runtime): State<Arc<M>>) -> Result<Json<Value>, RuntimeError> {
-    Ok(Json(
-        json!({"object":"list", "data":runtime.models().await?}),
-    ))
+    Ok(Json(runtime.model_list().await?))
 }

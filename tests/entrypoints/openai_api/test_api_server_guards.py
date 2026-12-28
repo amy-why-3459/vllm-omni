@@ -1525,6 +1525,42 @@ def test_models_without_handler_returns_empty_openai_list() -> None:
     assert json.loads(response.body) == {"object": "list", "data": []}
 
 
+@pytest.mark.asyncio
+async def test_models_preserves_registry_metadata_and_large_ids() -> None:
+    listing = {"object": "list", "registry": "custom", "data": [{"id": "m", "generation": 2**80}]}
+
+    async def available():
+        return SimpleNamespace(model_dump=lambda: listing)
+
+    app = FastAPI()
+    app.state.openai_serving_models = SimpleNamespace(show_available_models=available)
+    response = await api_server.show_available_models(_request_for(app, path="/v1/models"))
+    assert json.loads(response.body) == listing
+
+
+@pytest.mark.asyncio
+async def test_health_cancellation_reaches_engine() -> None:
+    entered, stopped = asyncio.Event(), asyncio.Event()
+
+    async def blocked():
+        entered.set()
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.set()
+
+    app = FastAPI()
+    app.state.engine_client = SimpleNamespace(check_health=blocked)
+    task = asyncio.create_task(api_server.health(_request_for(app, path="/health")))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert task.cancelled()
+    await asyncio.wait_for(stopped.wait(), 5)
+
+
 def test_images_generation_without_engine_preserves_service_unavailable_error() -> None:
     """Lock images generation when the multi-stage engine is missing.
 

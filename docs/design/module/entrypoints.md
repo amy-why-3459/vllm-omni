@@ -114,6 +114,10 @@ inference on the engine's existing asyncio loop. Passing the Python rollout
 service exposes the same session IDs, step counters and worker caches on both
 interfaces.
 
+The production health and model-list endpoints also call the in-process Rust
+management API in native mode. Each query reads the current engine or model
+registry on the worker's owning event loop.
+
 With `VLLM_OMNI_NATIVE=1`, the production CLI compiles a Rust route table
 from the deployed application's registrations after applying model restrictions.
 Middleware, request validation and model handlers still run in the same Python

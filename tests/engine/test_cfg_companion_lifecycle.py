@@ -227,7 +227,7 @@ async def test_forward_fails_request_when_bundle_lost():
     orch._cfg_tracker.register_companion("p", "neg", "p__neg")
     orch._cfg_tracker.set_companion_output("p__neg", {"o": 1})
     orch._cfg_tracker.on_companion_completed("p__neg")
-    orch._cfg_tracker._companion_outputs.pop("p__neg")  # simulate lost output (unreachable normally)
+    orch._cfg_tracker.set_companion_output("p__neg", None)
     state = _req_state()
     orch.request_states["p"] = state
 

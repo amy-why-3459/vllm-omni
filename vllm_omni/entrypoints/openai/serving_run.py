@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 import msgspec
 import pybase64 as base64
@@ -22,6 +22,7 @@ from vllm_omni.entrypoints.openai.stage_params import to_sampling_params_list
 from vllm_omni.entrypoints.openai.utils import get_stage_type
 from vllm_omni.errors import OmniClientError
 from vllm_omni.inputs.data import OmniDiffusionSamplingParams, OmniSamplingParams
+from vllm_omni.native_control import control
 
 # A modified stage_input can crash a stage, so /v1/run is only served when explicitly enabled.
 _RUN_ENDPOINT_ENV = "VLLM_OMNI_ENABLE_RUN_ENDPOINT"
@@ -49,9 +50,9 @@ def decode_stage_input(data: str, stage_types: Sequence[str]) -> NextStageInputM
     stage_input.check_stage_ids(len(stage_types))
     if stage_types[stage_input.receiver_stage_id] != "diffusion":
         stage_input.requests = [msgspec.convert(request, OmniEngineCoreRequest) for request in stage_input.requests]
+    wire_params = cast(list[dict[str, Any]], stage_input.sampling_params_list)
     stage_input.sampling_params_list = [
-        _decode_sampling_params(params, stage_type)
-        for params, stage_type in zip(stage_input.sampling_params_list, stage_types, strict=True)
+        _decode_sampling_params(params, stage_type) for params, stage_type in zip(wire_params, stage_types, strict=True)
     ]
     return stage_input
 
@@ -81,17 +82,25 @@ class ServingRun:
 
     async def run(self, request: RunRequest, *, request_id: str) -> RunResponse:
         """Run the stage named by `request.stage_id` and return its encoded result."""
-        if request.stage_id == 0:
+        if control is not None:
+            response = await control.run_stage(self, request, request_id)
+        elif request.stage_id == 0:
             response = await self._run_entry_stage(request, request_id=request_id)
         else:
             response = await self._run_downstream_stage(request, request_id=request_id)
         return self._build_stage_response(response)
 
+    def _decode_input(self, encoded: str) -> NextStageInputMessage:
+        return decode_stage_input(encoded, self.stage_types)
+
+    def _entry_sampling(self, params: list[dict[str, Any]] | None):
+        return to_sampling_params_list(self.engine_client, params or [])
+
     async def _run_entry_stage(self, request: RunRequest, *, request_id: str) -> NextStageInputMessage | OutputMessage:
         """Run stage 0 on the prompt in request.stage_input."""
         if not isinstance(request.stage_input, dict):
             raise OmniClientError("Stage 0 takes a prompt dict as stage_input")
-        sampling_params_list = to_sampling_params_list(self.engine_client, request.sampling_params or [])
+        sampling_params_list = self._entry_sampling(request.sampling_params)
         return await self.engine_client.run_entry_stage(
             request.stage_input,
             sampling_params_list,
@@ -107,7 +116,7 @@ class ServingRun:
             raise OmniClientError(f"Stage {request.stage_id} takes the stage_input returned by the previous call")
         if request.sampling_params is not None:
             raise OmniClientError("Only the stage 0 call takes sampling_params; later calls carry them in stage_input")
-        stage_input = decode_stage_input(request.stage_input, self.stage_types)
+        stage_input = self._decode_input(request.stage_input)
         if stage_input.receiver_stage_id != request.stage_id:
             raise OmniClientError(
                 f"stage_input is for stage {stage_input.receiver_stage_id}, not stage {request.stage_id}"

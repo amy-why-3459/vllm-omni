@@ -16,6 +16,7 @@ from vllm.outputs import CompletionOutput, RequestOutput
 from vllm.sampling_params import SamplingParams
 
 from tests.helpers.stage_metadata import stage_metadata_for_client
+from vllm_omni.engine.cfg_companion_tracker import CfgCompanionTracker
 from vllm_omni.engine.duplex_orchestrator import DuplexOrchestrator
 from vllm_omni.engine.orchestrator import (
     Orchestrator,
@@ -321,10 +322,7 @@ async def test_async_route_forwards_to_outgoing_only_stage() -> None:
     orchestrator = object.__new__(Orchestrator)
     orchestrator.async_chunk = True
     orchestrator._pd_pair = None
-    orchestrator._cfg_tracker = SimpleNamespace(
-        is_companion=lambda _request_id: False,
-        has_companions=lambda _request_id: False,
-    )
+    orchestrator._cfg_tracker = CfgCompanionTracker()
     stage0 = SimpleNamespace(final_output=False)
     stage1 = FakePrewarmPool("sender")
     orchestrator.stage_pools = [stage0, stage1]
@@ -347,11 +345,7 @@ async def test_streaming_segment_does_not_complete_final_output_stage() -> None:
     orchestrator = object.__new__(Orchestrator)
     orchestrator.async_chunk = True
     orchestrator._pd_pair = None
-    orchestrator._cfg_tracker = SimpleNamespace(
-        is_companion=lambda _request_id: False,
-        has_companions=lambda _request_id: False,
-        cleanup_parent=lambda _request_id: [],
-    )
+    orchestrator._cfg_tracker = CfgCompanionTracker()
     orchestrator.stage_pools = [SimpleNamespace(final_output=True)]
     orchestrator.output_async_queue = asyncio.Queue()
     orchestrator._cleanup_request_ids = AsyncMock()

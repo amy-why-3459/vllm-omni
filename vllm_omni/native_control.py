@@ -22,7 +22,7 @@ def _select() -> ModuleType | None:
         if sysconfig.get_config_var("Py_GIL_DISABLED"):
             raise ImportError("the control extension requires a GIL-enabled Python build")
         module = import_module("vllm_omni_control")
-        if getattr(module, "CONTROL_API_VERSION", None) != 2:
+        if getattr(module, "CONTROL_API_VERSION", None) != 3:
             raise ImportError("incompatible vllm_omni_control API version")
     except ImportError as exc:
         if mode == "1":

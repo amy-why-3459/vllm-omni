@@ -39,6 +39,7 @@ from vllm_omni.distributed.omni_coordinator import (
 )
 from vllm_omni.distributed.weight_sharing.runtime import SharingRuntime
 from vllm_omni.engine import OmniEngineCoreOutput, OmniEngineCoreOutputs, OmniEngineCoreRequest
+from vllm_omni.engine.cfg_companion_tracker import CfgCompanionTracker
 from vllm_omni.engine.errors import NativeKVHandoffError
 from vllm_omni.engine.messages import (
     AbortRequestMessage,
@@ -5705,9 +5706,7 @@ async def test_shared_kv_ready_waits_for_ar_terminal_output(mocker, shared):
     orch.request_states = {
         "one": OrchestratorRequestState(request_id="one", prompt="cat", sampling_params_list=[], final_stage_id=1)
     }
-    orch._cfg_tracker = mocker.Mock()
-    orch._cfg_tracker.is_companion.return_value = False
-    orch._cfg_tracker.has_companions.return_value = False
+    orch._cfg_tracker = CfgCompanionTracker()
     forward = mocker.patch.object(orch, "_forward_to_next_stage", new_callable=AsyncMock)
     raw = OmniEngineCoreOutput(request_id="one", new_token_ids=[], kv_transfer_params={"kv_ready": True})
     await orch._handle_kv_ready_raw_outputs(0, OmniEngineCoreOutputs(outputs=[raw]))

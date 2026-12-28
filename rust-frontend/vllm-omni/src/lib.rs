@@ -61,10 +61,12 @@ pub mod duplex {
 /// # Ok::<(), GraphError>(())
 /// ```
 pub mod orchestration {
+    pub use omni_orchestrator::companions::Companions;
     pub use omni_orchestrator::dispatch::{Dispatcher, Tick};
     pub use omni_orchestrator::forward::forwarding_plan;
     pub use omni_orchestrator::graph::{Execution, GraphError, StageGraph, StageId};
     pub use omni_orchestrator::pipeline::{run, PipelineError, StageExecutor};
+    pub use omni_orchestrator::stage_call;
 }
 
 /// Session ordering and atomic commits for world-model rollouts.
