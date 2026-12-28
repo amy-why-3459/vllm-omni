@@ -17,6 +17,9 @@ from vllm_omni.model_executor.models.minicpmo_4_5.minicpmo_4_5_code2wav import (
     _WorkItem,
 )
 
+from vllm_omni.model_executor.models.minicpmo_4_5.config import read_bool_flag
+from vllm_omni.platforms import current_omni_platform
+
 SAMPLE_RATE = 24000
 SILENCE_CODE = 4218
 CODES_PER_SECOND = 25
@@ -279,6 +282,14 @@ class MiniCPMO55Code2Wav(MiniCPMO45Code2Wav):
             self.model_path = _resolve_model_dir(self.model_path, self._model_revision)
             self._default_prompt_missing = not Path(self._default_prompt_wav).is_file()
             self._ref_prefetch_enabled = False
+            config = self.vllm_config.additional_config or {}
+            max_graphs = 0
+            if current_omni_platform.is_npu() and read_bool_flag(config, "code2wav_enable_npu_graph", False):
+                max_graphs = int(config.get("code2wav_max_npu_graphs", 8))
+            if max_graphs > 0:
+                from vllm_omni.platforms.npu.models.minicpmo_4_5_code2wav import prepare_code2wav_graph_runtime
+
+                prepare_code2wav_graph_runtime()
             options = self.vllm_config.additional_config or {}
             self.backend = CausalVocoder(
                 Path(self.model_path) / "assets" / "token2wav_causal_vocoder",
@@ -292,6 +303,10 @@ class MiniCPMO55Code2Wav(MiniCPMO45Code2Wav):
                 stream_block_frames=options.get("tts_stream_block_frames", CODES_PER_SECOND),
                 first_flush_min=options.get("tts_first_flush_min", FIRST_FLUSH_MIN),
             )
+            if max_graphs > 0:
+                from vllm_omni.platforms.npu.models.minicpmo_5_5_code2wav import enable_causal_flow_graphs
+
+                enable_causal_flow_graphs(self.backend.decoder, max_graphs)
 
     def _synthesize(self, items: list[_WorkItem], outputs: list[torch.Tensor]) -> dict[str, _RequestState | None]:
         if self._batched_turn:
