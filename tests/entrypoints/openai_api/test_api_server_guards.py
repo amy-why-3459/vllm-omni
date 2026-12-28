@@ -1527,7 +1527,11 @@ def test_models_without_handler_returns_empty_openai_list() -> None:
 
 @pytest.mark.asyncio
 async def test_models_preserves_registry_metadata_and_large_ids() -> None:
-    listing = {"object": "list", "registry": "custom", "data": [{"id": "m", "generation": 2**80}]}
+    listing = {
+        "object": "list",
+        "registry": {"$serde_json::private::Number": "12"},
+        "data": [{"id": "m", "generation": 2**80}],
+    }
 
     async def available():
         return SimpleNamespace(model_dump=lambda: listing)

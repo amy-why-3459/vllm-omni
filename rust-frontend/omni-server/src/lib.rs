@@ -32,8 +32,8 @@ pub trait Management: Send + Sync + 'static {
     /// The model cards in serving order, including backend-specific fields.
     fn models(&self) -> impl Future<Output = Result<Vec<Value>, RuntimeError>> + Send;
 
-    fn model_list(&self) -> impl Future<Output = Result<Value, RuntimeError>> + Send {
-        async { Ok(json!({"object":"list","data":self.models().await?})) }
+    fn model_response(&self) -> impl Future<Output = Result<Response, RuntimeError>> + Send {
+        async { Ok(Json(json!({"object":"list","data":self.models().await?})).into_response()) }
     }
 }
 
@@ -73,6 +73,6 @@ async fn health<M: Management>(State(runtime): State<Arc<M>>) -> Result<Response
     Ok((status, Json(body)).into_response())
 }
 
-async fn models<M: Management>(State(runtime): State<Arc<M>>) -> Result<Json<Value>, RuntimeError> {
-    Ok(Json(runtime.model_list().await?))
+async fn models<M: Management>(State(runtime): State<Arc<M>>) -> Result<Response, RuntimeError> {
+    runtime.model_response().await
 }

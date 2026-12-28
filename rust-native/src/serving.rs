@@ -6,7 +6,10 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::{header::AUTHORIZATION, StatusCode};
+use axum::http::{
+    header::{AUTHORIZATION, CONTENT_TYPE},
+    StatusCode,
+};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -106,13 +109,9 @@ impl PythonRuntime {
         })
     }
 
-    async fn fetch_model_list(&self) -> PyResult<serde_json::Value> {
+    async fn fetch_model_list(&self) -> PyResult<Py<PyBytes>> {
         let result = self.query("models_json").await?;
-        Python::attach(|py| {
-            let bytes = result.bind(py).cast::<PyBytes>()?;
-            serde_json::from_slice(bytes.as_bytes())
-                .map_err(|err| PyValueError::new_err(err.to_string()))
-        })
+        Python::attach(|py| Ok(result.into_bound(py).cast_into::<PyBytes>()?.unbind()))
     }
 }
 
@@ -122,12 +121,18 @@ impl Management for PythonRuntime {
     }
 
     async fn models(&self) -> Result<Vec<serde_json::Value>, RuntimeError> {
-        let mut data = self.model_list().await?;
-        serde_json::from_value(data["data"].take()).map_err(|_| RuntimeError)
+        let body = self.fetch_model_list().await.map_err(runtime_error)?;
+        Python::attach(|py| {
+            let mut listing: serde_json::Value =
+                serde_json::from_slice(body.as_bytes(py)).map_err(|_| RuntimeError)?;
+            serde_json::from_value(listing["data"].take()).map_err(|_| RuntimeError)
+        })
     }
 
-    async fn model_list(&self) -> Result<serde_json::Value, RuntimeError> {
-        self.fetch_model_list().await.map_err(runtime_error)
+    async fn model_response(&self) -> Result<Response, RuntimeError> {
+        let body = self.fetch_model_list().await.map_err(runtime_error)?;
+        let bytes = Python::attach(|py| body.as_bytes(py).to_vec());
+        Ok(([(CONTENT_TYPE, "application/json")], bytes).into_response())
     }
 }
 
@@ -143,11 +148,10 @@ pub fn management_reply<'py>(
         metadata: None,
     };
     aio::future_into_py(py, async move {
-        let (code, body) = if health {
-            vllm_omni::serving::health_response(runtime.fetch_health().await?)
-        } else {
-            (StatusCode::OK, runtime.fetch_model_list().await?)
-        };
+        if !health {
+            return Ok((StatusCode::OK.as_u16(), runtime.fetch_model_list().await?));
+        }
+        let (code, body) = vllm_omni::serving::health_response(runtime.fetch_health().await?);
         let bytes =
             serde_json::to_vec(&body).map_err(|err| PyValueError::new_err(err.to_string()))?;
         Ok((

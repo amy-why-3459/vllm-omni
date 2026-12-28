@@ -37,6 +37,20 @@ async def test_native_http_contract():
             assert unavailable.json()["detail"] == "RL rollout serving not available for this model."
 
 
+async def test_native_http_preserves_registry_json():
+    listing = {"data": [{"id": "test"}], "registry": {"$serde_json::private::Number": "12"}}
+
+    async def available():
+        return SimpleNamespace(model_dump=lambda: listing)
+
+    registry = SimpleNamespace(show_available_models=available)
+    async with local_routes(None, models=registry) as (port, headers):
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", headers=headers, trust_env=False) as client:
+            response = await client.get("/v1/models")
+            assert response.headers["content-type"] == "application/json"
+            assert response.json() == listing
+
+
 async def test_rollout_state_is_shared_with_python_api():
     from vllm_omni.entrypoints.openai.protocol.rollout import CreateSessionRequest
     from vllm_omni.entrypoints.openai.serving_rl_rollout import ServingRLRollout
