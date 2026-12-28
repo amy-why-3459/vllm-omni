@@ -1,0 +1,49 @@
+diff --git a/granian/http.py b/granian/http.py
+--- a/granian/http.py
++++ b/granian/http.py
+@@ -9,0 +10 @@ class HTTP1Settings:
++    max_headers: int = 100
+diff --git a/src/conversion.rs b/src/conversion.rs
+--- a/src/conversion.rs
++++ b/src/conversion.rs
+@@ -56,3 +56,4 @@
+             keep_alive: cfg.getattr(py, "keep_alive")?.extract(py)?,
+             max_buffer_size: cfg.getattr(py, "max_buffer_size")?.extract(py)?,
++            max_headers: cfg.getattr(py, "max_headers")?.extract(py)?,
+             pipeline_flush: cfg.getattr(py, "pipeline_flush")?.extract(py)?,
+@@ -62,3 +63,4 @@
+             keep_alive: true,
+             max_buffer_size: 8192 + 4096 * 100,
++            max_headers: 100,
+             pipeline_flush: false,
+diff --git a/src/workers.rs b/src/workers.rs
+--- a/src/workers.rs
++++ b/src/workers.rs
+@@ -64,3 +64,4 @@
+     pub keep_alive: bool,
+     pub max_buffer_size: usize,
++    pub max_headers: usize,
+     pub pipeline_flush: bool,
+@@ -512,3 +513,4 @@
+             .keep_alive($opts.keep_alive)
+             .max_buf_size($opts.max_buffer_size)
++            .max_headers($opts.max_headers)
+             .pipeline_flush($opts.pipeline_flush)
+@@ -700,3 +702,4 @@
+             .keep_alive($self.opts_h1.keep_alive)
+             .max_buf_size($self.opts_h1.max_buffer_size)
++            .max_headers($self.opts_h1.max_headers)
+             .pipeline_flush($self.opts_h1.pipeline_flush);
+diff --git a/pyproject.toml b/pyproject.toml
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,3 +1,4 @@
+ [project]
+ name = 'granian'
++version = '2.8.10+omni.1'
+ authors = [
+@@ -31,4 +32,3 @@
+     'license',
+     'readme',
+-    'version',
+ ]

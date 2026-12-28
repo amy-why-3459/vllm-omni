@@ -108,6 +108,16 @@ async def test_close_session(serving):
 
 
 @pytest.mark.asyncio
+async def test_stateless_step_preserves_large_caller_id(serving):
+    session = await serving.create_session(CreateSessionRequest(model="dreamzero"))
+    request = RolloutStepRequest(step_id=2**80, observation=Observation(), action=Action(), use_session_context=False)
+    response = await serving.step(session.session_id, request)
+    assert response.error is None
+    assert response.step_id == request.step_id
+    assert response.model_metadata.committed_step_id == -1
+
+
+@pytest.mark.asyncio
 async def test_python_step_keeps_worker_owned_observation(serving):
     camera = np.zeros((4, 4, 3), dtype=np.uint8)
     sess = await serving.create_session(CreateSessionRequest(model="dreamzero"))

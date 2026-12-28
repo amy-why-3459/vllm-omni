@@ -139,8 +139,6 @@ class ServingRLRollout:
         return data
 
     async def _predict_rollout(self, payload: bytes | RolloutStepRequest, session_id: str, reset: bool) -> bytes:
-        # Cancellation can leave asynchronous worker cleanup in progress
-        # after the native request has released its session.
         async with self._worker_locks.setdefault(session_id, asyncio.Lock()):
             if isinstance(payload, bytes):
                 obs, action = json.loads(payload)

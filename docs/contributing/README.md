@@ -30,19 +30,22 @@ library tests, and build the release libraries and PyO3 wheel.
 
 ```bash
 rustup component add rustfmt clippy
-python -m pip install 'maturin[patchelf]>=1.8,<2'
+python -m pip install 'maturin[patchelf]>=1.14,<2'
 bash scripts/build_rust.sh
 ```
 
 For one stage, pass `check`, `test`, or `build`. Cargo uses the checked-in
 lockfiles and shares `target/rust/` across stages. Set `CARGO_TARGET_DIR`
 to reuse another build directory. Set `PYTHON` to select an interpreter.
-The wheel appears in `dist/rust/`. In an editable vLLM-Omni development
-environment, install the wheel built for your platform and run the CPU
+Linux builds also produce a Granian wheel for the selected Python interpreter.
+The patch exposes Hyper's HTTP/1 header-count setting to the listener.
+The script verifies the upstream source archive against its pinned SHA-256.
+Set `GRANIAN_SDIST` to use a local copy of that archive.
+In an editable vLLM-Omni development environment, install both wheels and run the CPU
 interoperability tests with the Rust backend enabled.
 
 ```bash
-python -m pip install dist/rust/vllm_omni_control-*.whl
+python -m pip install dist/rust/*.whl
 VLLM_OMNI_NATIVE=1 python -m pytest -q \
     tests/distributed/omni_coordinator/test_omni_coordinator.py \
     tests/entrypoints/openai/test_duplex_session_attachment.py \

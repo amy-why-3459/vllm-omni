@@ -3,13 +3,13 @@
 
 //! World-model rollout HTTP API and in-process session operations.
 use axum::{
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
-use omni_orchestrator::rollout::{Error, Sessions, Status};
+use omni_orchestrator::rollout::{Error, Sessions, Status, StepId};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::future::Future;
@@ -52,12 +52,20 @@ pub enum Mode {
 
 #[derive(Deserialize)]
 pub struct StepRequest {
-    pub step_id: u64,
+    #[serde(deserialize_with = "deserialize_step_id")]
+    pub step_id: StepId,
     pub observation: serde_json::Map<String, Value>,
     pub action: serde_json::Map<String, Value>,
     #[serde(default = "context_by_default")]
     pub use_session_context: bool,
 }
+fn deserialize_step_id<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<StepId, D::Error> {
+    let num = serde_json::Number::deserialize(deserializer)?;
+    num.to_string().parse().map_err(serde::de::Error::custom)
+}
+
 fn context_by_default() -> bool {
     true
 }
@@ -142,7 +150,7 @@ impl<M: WorldModel> Rollouts<M> {
             .status(id)
             .await
             .map_err(|e| lookup_error(e, id))?;
-        let (step, length) = counters(state);
+        let (step, length) = counters(&state);
         Ok(Reply(
             StatusCode::OK,
             json!({"session_id":id,"committed_step_id":step,"context_length":length,"closed":state.closed}),
@@ -196,7 +204,7 @@ impl<M: WorldModel> Rollouts<M> {
     pub async fn step_with<F, R>(
         &self,
         id: &str,
-        step: u64,
+        step: StepId,
         contextual: bool,
         predict: F,
     ) -> Result<Reply, Reply>
@@ -204,7 +212,7 @@ impl<M: WorldModel> Rollouts<M> {
         F: FnOnce(String, bool) -> R,
         R: Future<Output = Result<Value, InferenceError>>,
     {
-        let guard = match self.sessions.begin(id, step, contextual).await {
+        let guard = match self.sessions.begin(id, step.clone(), contextual).await {
             Ok(guard) => guard,
             Err(e) => {
                 let (status, code, message) = match e.kind {
@@ -223,13 +231,13 @@ impl<M: WorldModel> Rollouts<M> {
                         "step_already_committed",
                         format!(
                             "Step {step} is already committed; highest committed step is {}.",
-                            counters(e.status).0
+                            counters(&e.status).0
                         ),
                     ),
                     Error::OutOfOrder => (
                         StatusCode::BAD_REQUEST,
                         "step_out_of_order",
-                        format!("Expected step_id {}, got {step}.", counters(e.status).1),
+                        format!("Expected step_id {}, got {step}.", counters(&e.status).1),
                     ),
                     _ => unreachable!("admission error is returned only on create"),
                 };
@@ -276,21 +284,31 @@ impl<M: WorldModel> Rollouts<M> {
     }
 }
 
-fn counters(status: Status) -> (i128, u128) {
-    let committed = status.committed_step.map_or(-1, i128::from);
-    (committed, (committed + 1) as u128)
+fn json_number(value: &StepId) -> serde_json::Number {
+    value
+        .to_string()
+        .parse()
+        .expect("unsigned integer is valid JSON")
+}
+
+fn counters(status: &Status) -> (serde_json::Number, serde_json::Number) {
+    match status.committed_step.as_ref() {
+        Some(step) => (json_number(step), json_number(&(step + 1u8))),
+        None => ((-1).into(), 0.into()),
+    }
 }
 
 fn step_reply(
-    step: u64,
+    step: StepId,
     state: Status,
     latency: f64,
     next: Option<Value>,
     error: Option<(StatusCode, &str, String)>,
 ) -> Reply {
-    let (committed, length) = counters(state);
+    let (committed, length) = counters(&state);
     let success = error.is_none();
     let status = error.as_ref().map_or(StatusCode::OK, |e| e.0);
+    let step = json_number(&step);
     let diagnostic = error.map(|(_,code,message)| json!({"code":code,"message":message,"step_id":step,"committed_step_id":committed}));
     Reply(
         status,
@@ -342,5 +360,6 @@ pub fn routes<M: WorldModel>(service: Arc<Rollouts<M>>) -> Router {
                 },
             ),
         )
+        .layer(DefaultBodyLimit::disable())
         .with_state(service)
 }

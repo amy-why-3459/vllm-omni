@@ -49,4 +49,7 @@ if [[ $stage == all || $stage == build ]]; then
     cargo build --locked --release --workspace --all-features --manifest-path "$frontend"
     "${PYTHON:-python}" -m maturin build --locked --release --manifest-path "$native" \
         --interpreter "${PYTHON:-python}" --out "$root/dist/rust"
+    if [[ $(uname -s) == Linux ]]; then
+        bash "$root/rust-native/transport/build.sh" "$root/dist/rust"
+    fi
 fi

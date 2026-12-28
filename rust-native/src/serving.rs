@@ -186,9 +186,9 @@ pub fn serve_local<'py>(
         .transpose()
         .map_err(|err| PyValueError::new_err(err.to_string()))?;
     let locals = aio::get_current_locals(py)?;
-    let rollout_routes = crate::rollout::routes(rollouts, locals.clone());
     let stopped = into_future_with_locals(&locals, stopping.call_method0("wait")?)?;
     let shutdown = motubrain::CancellationToken::new();
+    let rollout_routes = crate::rollout::routes(rollouts, locals.clone(), shutdown.clone());
     let state = Arc::new(PythonRuntime {
         backend,
         locals,

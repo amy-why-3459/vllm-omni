@@ -29,7 +29,6 @@ pub struct RouteTable {
 
 impl RouteTable {
     pub fn new(routes: Vec<RoutePattern>) -> Result<Self, regex::Error> {
-        // Compile unsupported plugin regular expressions as custom routes.
         let compiled: Vec<_> = routes
             .iter()
             .map(|r| r.pattern.as_ref().and_then(|s| Regex::new(s).ok()))

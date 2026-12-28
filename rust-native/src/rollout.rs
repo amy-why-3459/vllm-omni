@@ -4,7 +4,7 @@
 use axum::{
     extract::{Request, State},
     middleware::{from_fn_with_state, Next},
-    response::Response,
+    response::{IntoResponse, Response},
     Router,
 };
 use pyo3::exceptions::PyValueError;
@@ -181,7 +181,7 @@ impl RolloutService {
         &self,
         py: Python<'py>,
         session: String,
-        step_id: u64,
+        step_id: vllm_omni::rollout::StepId,
         contextual: bool,
         request: Py<PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
@@ -201,14 +201,28 @@ impl RolloutService {
     }
 }
 
-async fn on_engine_loop(State(locals): State<TaskLocals>, req: Request, next: Next) -> Response {
-    aio::scope(locals, next.run(req)).await
+use vllm_omni::serving::motubrain::CancellationToken;
+
+async fn on_engine_loop(
+    State((locals, shutdown)): State<(TaskLocals, CancellationToken)>,
+    req: Request,
+    next: Next,
+) -> Response {
+    tokio::select! {
+        biased;
+        _ = shutdown.cancelled() => axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        response = aio::scope(locals, next.run(req)) => response,
+    }
 }
 
-pub fn routes(service: Option<&RolloutService>, locals: TaskLocals) -> Router {
+pub fn routes(
+    service: Option<&RolloutService>,
+    locals: TaskLocals,
+    shutdown: CancellationToken,
+) -> Router {
     let service = match service {
         Some(s) => s.0.clone(),
         None => Arc::new(Rollouts::new(None, 64)),
     };
-    rollout::routes(service).layer(from_fn_with_state(locals, on_engine_loop))
+    rollout::routes(service).layer(from_fn_with_state((locals, shutdown), on_engine_loop))
 }

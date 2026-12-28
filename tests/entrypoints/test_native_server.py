@@ -3,6 +3,7 @@
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import numpy as np
@@ -70,7 +71,13 @@ async def test_rollout_state_is_shared_with_python_api():
         async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", headers=headers, trust_env=False) as client:
             created = await serving.create_session(CreateSessionRequest(model="dreamzero"))
             route = f"/v1/realtime/sessions/{created.session_id}"
-            request = {"step_id": 0, "observation": {"prompt": "test"}, "action": {}}
+            request = {"step_id": 2**80, "observation": {"prompt": "test"}, "action": {}}
+            future = await client.post(route + "/step", json=request)
+            assert future.status_code == 400
+            assert future.json()["error"]["step_id"] == 2**80
+            assert future.json()["error"]["code"] == "step_out_of_order"
+            request["step_id"] = 0
+            request["observation"] = {"prompt": "test", "images": {"observation/camera": [[0] * 1024] * 1024}}
             stepped = await client.post(route + "/step", json=request)
             assert stepped.status_code == 200
             assert stepped.json()["model_metadata"]["committed_step_id"] == 0
@@ -83,6 +90,40 @@ async def test_rollout_state_is_shared_with_python_api():
             assert (await client.post(route + "/close")).json()["closed"]
             assert (await serving.get_status(created.session_id)).closed
     assert released == [created.session_id, created.session_id, created.session_id + ":stateless"]
+
+
+async def test_listener_shutdown_interrupts_its_pending_rollout(monkeypatch):
+    from vllm_omni.entrypoints.openai.protocol.rollout import CreateSessionRequest
+    from vllm_omni.entrypoints.openai.serving_rl_rollout import ServingRLRollout
+    from vllm_omni.native_control import control
+
+    if control is None:
+        pytest.skip("requires VLLM_OMNI_NATIVE=1")
+    entered, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def blocked(**kwargs):
+        entered.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    serving = ServingRLRollout(Mock(model_name="test"))
+    monkeypatch.setattr(serving, "_infer_world_model", blocked)
+    session = await serving.create_session(CreateSessionRequest(model="test"))
+    request = {"step_id": 0, "observation": {}, "action": {}}
+
+    async def serve_and_stop():
+        async with httpx.AsyncClient(trust_env=False) as client:
+            async with local_routes(None, rollouts=serving) as (port, headers):
+                url = f"http://127.0.0.1:{port}/v1/realtime/sessions/{session.session_id}/step"
+                pending = asyncio.create_task(client.post(url, json=request, headers=headers))
+                await entered.wait()
+            assert (await pending).status_code == 503
+            await cancelled.wait()
+            assert (await serving.get_status(session.session_id)).committed_step_id == -1
+
+    await asyncio.wait_for(serve_and_stop(), 10)
 
 
 async def test_native_ws_dispatches_on_owning_python_loop():

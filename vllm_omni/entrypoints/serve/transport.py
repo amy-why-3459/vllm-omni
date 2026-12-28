@@ -24,8 +24,6 @@ logger = init_logger(__name__)
 def _native_listener_supported(sock, options):
     if sys.platform != "linux" or sock is None or sock.family not in (socket.AF_INET, socket.AF_INET6):
         return False
-    # These options belong to the upstream HTTP protocol implementations.
-    # Preserve their configured behavior when a deployment selects them.
     if any(
         options.get(name)
         for name in (
@@ -36,7 +34,9 @@ def _native_listener_supported(sock, options):
         )
     ):
         return False
-    if options.get("h11_max_header_count") not in (None, H11_MAX_HEADER_COUNT_DEFAULT):
+    from granian.http import HTTP1Settings
+
+    if not hasattr(HTTP1Settings, "max_headers"):
         return False
     if options.get("h11_max_incomplete_event_size") not in (None, H11_MAX_INCOMPLETE_EVENT_SIZE_DEFAULT):
         return False
@@ -70,9 +70,6 @@ async def serve_http(app, sock, **options):
     from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
     class Listener(Server):
-        # The Omni parent already bound this socket. Hand Granian ownership
-        # of a duplicate so port 0, reuseport, and parent cleanup keep their
-        # original semantics. Granian's Linux SocketHolder takes ownership.
         def _init_shared_socket(self):
             self._shd = SocketHolder(os.dup(sock.fileno()), False, self.backlog)
             self._ssp = None
@@ -94,7 +91,10 @@ async def serve_http(app, sock, **options):
         port=addr[1],
         interface=Interfaces.ASGI,
         http=HTTPModes.http1,
-        http1_settings=HTTP1Settings(max_buffer_size=H11_MAX_INCOMPLETE_EVENT_SIZE_DEFAULT),
+        http1_settings=HTTP1Settings(
+            max_buffer_size=H11_MAX_INCOMPLETE_EVENT_SIZE_DEFAULT,
+            max_headers=options.get("h11_max_header_count") or H11_MAX_HEADER_COUNT_DEFAULT,
+        ),
         websockets=True,
         log_enabled=False,
         log_access=options.get("access_log", True),
@@ -140,6 +140,4 @@ async def serve_http(app, sock, **options):
         for signum in registered:
             loop.remove_signal_handler(signum)
 
-    # The upstream launcher returns an awaitable that the owner awaits
-    # before stopping storage and the engine. Shutdown has completed here.
     return asyncio.sleep(0)

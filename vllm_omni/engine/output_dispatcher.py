@@ -54,7 +54,6 @@ class _PythonDispatcher:
         return self.stopped, reconcile, idle, output, len(self.queue)
 
     async def wait(self) -> None:
-        # Only the event-loop thread mutates the queue and this event.
         self.wake.clear()
         try:
             await asyncio.wait_for(self.wake.wait(), max(0.0, self.deadline - time.monotonic()))
@@ -72,7 +71,6 @@ class OutputDispatcher:
         self.queue.stop()
 
     async def next(self) -> DispatchTick:
-        # Give the readers and shutdown watcher a turn even with queued output.
         await asyncio.sleep(0)
         while (tick := self.queue.poll()) is None:
             await self.queue.wait()

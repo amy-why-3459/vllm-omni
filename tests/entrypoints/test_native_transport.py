@@ -62,6 +62,9 @@ async def test_prebound_listener_http_stream_websocket_and_shutdown():
         try:
             await asyncio.wait_for(started.wait(), 10)
             async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
+                assert type(app.state.server).__module__ == serve_http.__module__
+                headers = {f"x-test-{n}": "1" for n in range(110)}
+                assert (await client.get("/stream/answer", headers=headers)).status_code == 200
                 response = await client.get("/stream/answer")
                 assert response.status_code == 200
                 assert response.text == "data: answer\n\ndata: [DONE]\n\n"

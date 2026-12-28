@@ -118,9 +118,17 @@ With `VLLM_OMNI_NATIVE=1`, the production CLI compiles a Rust route table
 from the deployed application's registrations after applying model restrictions.
 Middleware, request validation and model handlers still run in the same Python
 worker. On Linux TCP deployments the embedded Granian server accepts HTTP and
-WebSocket connections on the CLI's bound socket. Explicit TLS, HTTP parser
-limits, nondefault keepalive configuration and transport-specific options use
+WebSocket connections on the CLI's bound socket. The companion transport wheel
+exposes the configured HTTP/1 header-count limit. An upstream Granian wheel
+without that setting, explicit TLS, custom parser buffer sizes,
+nondefault keepalive configuration and transport-specific options use
 the upstream listener. Both listeners dispatch through the same route table.
+The native listener owns a duplicate of the parent's bound socket so
+ephemeral ports and multi-worker reuse work across startup and shutdown.
+Mounts and custom matchers use their registered match method. Replacing
+or reordering registrations rebuilds the route table before the next match.
+Stopping an embedded listener cancels its pending rollout predictions.
+Python API calls using the same sessions keep their own lifetimes.
 
 This document owns offline API semantics, CLI and serve composition,
 supported OpenAI-compatible routes, request validation and normalization,

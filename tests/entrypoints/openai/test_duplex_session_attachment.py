@@ -157,8 +157,6 @@ def test_event_journal_ttl_pruning_reports_replay_gap(journal_cls) -> None:
 
 
 def test_event_journal_checks_capacity_at_admission(journal_cls) -> None:
-    # The first entry expires while the second payload is being sequenced.
-    # Its budget was still in use at the start of record().
     times = iter([0.0, 0.0, 4.0, 5.0])
     journal = journal_cls(max_bytes=48, ttl_s=5.0, clock=lambda: next(times))
     journal.record({"type": "one"})

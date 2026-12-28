@@ -3,6 +3,7 @@
 
 //! Per-session serialization for stateful world-model inference.
 
+pub use num_bigint::BigUint as StepId;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
@@ -17,9 +18,9 @@ pub enum Error {
     OutOfOrder,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Status {
-    pub committed_step: Option<u64>,
+    pub committed_step: Option<StepId>,
     pub closed: bool,
 }
 
@@ -77,7 +78,7 @@ impl Sessions {
     }
 
     pub async fn status(&self, id: &str) -> Result<Status, Error> {
-        Ok(*self.lock(id).await?)
+        Ok(self.lock(id).await?.clone())
     }
 
     pub async fn reset_guard(&self, id: &str) -> Result<SessionLease, Error> {
@@ -95,16 +96,27 @@ impl Sessions {
         Ok(SessionLease { _state: state })
     }
 
-    pub async fn begin(&self, id: &str, step: u64, contextual: bool) -> Result<Step, StepError> {
+    pub async fn begin(&self, id: &str, step: StepId, contextual: bool) -> Result<Step, StepError> {
         let state = self.lock(id).await.map_err(|kind| StepError {
             kind,
             status: Status::default(),
         })?;
         let failure = if state.closed {
             Some(Error::Closed)
-        } else if contextual && state.committed_step.is_some_and(|last| step <= last) {
+        } else if contextual
+            && state
+                .committed_step
+                .as_ref()
+                .is_some_and(|last| &step <= last)
+        {
             Some(Error::AlreadyCommitted)
-        } else if contextual && step != state.committed_step.map_or(0, |last| last + 1) {
+        } else if contextual
+            && step
+                != state
+                    .committed_step
+                    .as_ref()
+                    .map_or_else(StepId::default, |last| last + 1u8)
+        {
             Some(Error::OutOfOrder)
         } else {
             None
@@ -112,7 +124,7 @@ impl Sessions {
         if let Some(kind) = failure {
             return Err(StepError {
                 kind,
-                status: *state,
+                status: state.clone(),
             });
         }
         Ok(Step {
@@ -138,7 +150,7 @@ pub struct SessionLease {
 /// backend error or cancellation leaves the last committed step intact.
 pub struct Step {
     state: OwnedMutexGuard<Status>,
-    step: u64,
+    step: StepId,
     contextual: bool,
 }
 
@@ -147,12 +159,12 @@ impl Step {
         !self.contextual || self.state.committed_step.is_none()
     }
     pub fn status(&self) -> Status {
-        *self.state
+        self.state.clone()
     }
     pub fn commit(mut self) -> Status {
         if self.contextual {
             self.state.committed_step = Some(self.step);
         }
-        *self.state
+        self.state.clone()
     }
 }

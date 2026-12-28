@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 vllm-omni = { path = "../rust-frontend/vllm-omni", features = ["server"] }
-pyo3 = { version = "0.27", features = ["extension-module", "abi3-py311"] }
+pyo3 = { version = "0.27", features = ["extension-module", "abi3-py311", "num-bigint"] }
 pyo3-async-runtimes = { version = "0.27", features = ["tokio-runtime"] }
 axum = "0.8"
 rmpv = "1"

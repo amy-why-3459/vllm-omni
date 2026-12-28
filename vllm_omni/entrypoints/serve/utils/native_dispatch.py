@@ -12,7 +12,6 @@ from vllm_omni.native_control import control
 
 
 def _pattern(route):
-    # Mounts, host routers, and plugins can implement arbitrary matching.
     if type(route) not in (Route, APIRoute, WebSocketRoute, APIWebSocketRoute):
         return (None, None, [])
     websocket = isinstance(route, WebSocketRoute)
@@ -62,8 +61,6 @@ class _Dispatch:
             await self.original(scope, receive, send)
             return
 
-        # Endpoint policies and plugins may replace routes or reorder two routes
-        # with the same path. Only rebuild after registration actually changes.
         current = tuple(self.router.routes)
         if current != self.routes:
             self.table = self.route_table([_pattern(route) for route in current])

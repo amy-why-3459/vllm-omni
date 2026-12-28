@@ -244,8 +244,6 @@ class RustDuplexEventJournal:
         if sequence < 0:
             raise ValueError("replay sequence must not be negative")
         try:
-            # Protocol integers may exceed u64. The first future sequence has
-            # the same replay outcome, including expiry and overflow checks.
             cursor = min(sequence, self.last_sequence + 1)
             return tuple(self._journal.replay_after(cursor, self._clock()))
         except LookupError as exc:
