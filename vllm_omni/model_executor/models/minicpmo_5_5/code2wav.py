@@ -10,14 +10,13 @@ import torch
 from vllm.utils.torch_utils import set_default_torch_dtype
 
 from vllm_omni.model_executor.models.minicpmo_4_5.code2wav.token2wav import BatchedToken2WavState
+from vllm_omni.model_executor.models.minicpmo_4_5.config import read_bool_flag
 from vllm_omni.model_executor.models.minicpmo_4_5.minicpmo_4_5_code2wav import (
     MiniCPMO45Code2Wav,
     _RequestState,
     _resolve_model_dir,
     _WorkItem,
 )
-
-from vllm_omni.model_executor.models.minicpmo_4_5.config import read_bool_flag
 from vllm_omni.platforms import current_omni_platform
 
 SAMPLE_RATE = 24000

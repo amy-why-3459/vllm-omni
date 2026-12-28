@@ -672,7 +672,9 @@ class StreamingAudioGraphEncoder:
                 )
                 attn_out = attention.out_proj(attended.reshape(batch, self.unit_length, self.embed_dim))
                 next_norm = (
-                    encoder.layer_norm if layer_index + 1 == num_layers else encoder.layers[layer_index + 1].self_attn_layer_norm
+                    encoder.layer_norm
+                    if layer_index + 1 == num_layers
+                    else encoder.layers[layer_index + 1].self_attn_layer_norm
                 )
                 if add_ln is not None:
                     mlp_in, _, _, hidden = add_ln(
