@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>京东语音导购 · MiniCPM-o 5.5</title>
+    <title>实时语音浏览器 · MiniCPM-o 5.5</title>
     <link rel="stylesheet" href="./style.css" />
     <link rel="icon" href="data:," />
-    <script type="module" src="./app.mjs"></script>
+    <script type="module" src="./entry.mjs"></script>
   </head>
-  <body>
+  <body class="web-mode waiting">
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <symbol id="bag" viewBox="0 0 24 24">
         <path d="M5 8h14l1 13H4L5 8Z" />
@@ -29,9 +29,13 @@
       <div class="wrap bar">
         <div class="brand">
           <span class="logo"
-            ><svg><use href="#bag" /></svg></span
-          >京东语音导购
+            ><svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9.5" />
+              <path d="m16.8 7.2-3.1 6.5-6.5 3.1 3.1-6.5Z" /></svg
+          ></span>
+          <span id="brandName">MiniCPM-o 5.5</span>
         </div>
+        <div id="dock"></div>
         <div class="health"><span>MiniCPM-o 5.5</span><span id="health" role="status">正在连接</span></div>
       </div>
     </header>
@@ -39,41 +43,47 @@
       <aside>
         <section class="console">
           <p class="eyebrow"><i></i>语音助手</p>
-          <h1 id="headline">想看哪一件？</h1>
-          <p class="intro" id="intro">开启麦克风，说出你的购物指令。</p>
-          <button class="mic" id="mic" disabled aria-pressed="false">
-            <svg><use href="#microphone" /></svg><span id="micText">开启语音</span>
-            <span class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span>
-          </button>
+          <div class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <h1 id="headline">浏览器</h1>
+          <p class="intro" id="intro">说出网站和搜索词，或直接输入指令</p>
+          <div class="launch">
+            <button class="mic" id="mic" disabled aria-pressed="false">
+              <svg><use href="#microphone" /></svg><span id="micText">开启语音</span>
+              <span class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span>
+            </button>
+          </div>
           <div id="inputLevel" hidden>
             <span id="device">麦克风</span>
             <progress id="level" aria-label="麦克风输入音量" max="1" value="0"></progress>
           </div>
           <div id="blocked" hidden>
-            <p>浏览器拦截了京东窗口。点击一次即可继续，后续指令会复用该窗口。</p>
+            <p>浏览器拦截了新标签页。点击继续，或允许此页打开弹窗。</p>
             <button id="retry">点击继续</button>
           </div>
           <div class="hint">试着说，也可以直接点击</div>
-          <div class="commands">
-            <button data-command="打开京东">
-              <b>01</b>打开京东<svg><use href="#out" /></svg>
-            </button>
-            <button data-command="搜索羽绒服">
-              <b>02</b>搜索羽绒服<svg><use href="#out" /></svg>
-            </button>
-            <button data-command="打开第二件">
-              <b>03</b>打开第二件<svg><use href="#out" /></svg>
-            </button>
-          </div>
-          <div class="scrollControls">
-            <button data-command="向上滑">↑ 向上滑</button>
-            <button data-command="向下滑">↓ 向下滑</button>
+          <div class="quick-actions">
+            <div class="commands">
+              <button id="openShop" data-command="打开京东">
+                <b>01</b>打开京东<svg><use href="#out" /></svg>
+              </button>
+              <button data-command="搜索羽绒服">
+                <b>02</b>搜索羽绒服<svg><use href="#out" /></svg>
+              </button>
+              <button id="openSecond" data-command="打开第二件">
+                <b>03</b>打开第二件<svg><use href="#out" /></svg>
+              </button>
+            </div>
+            <div class="scrollControls">
+              <button data-command="向上滑">↑ 向上滑</button>
+              <button data-command="向下滑">↓ 向下滑</button>
+            </div>
           </div>
           <div id="bridgeHint" hidden>
-            要滚动京东窗口，请安装或更新扩展，再重新打开京东。
+            同步结果和滚动网页需要扩展 3.0。
             <button id="bridgeHelp">查看安装步骤 ↗</button>
           </div>
           <form id="form">
+            <select id="engine" aria-label="选择搜索网站"></select>
             <input
               type="text"
               placeholder="输入指令，如「返回列表」"
@@ -87,10 +97,38 @@
               <svg><use href="#forward" /></svg>
             </button>
           </form>
+          <nav id="sites" aria-label="常用网站">
+            <button data-command="打开京东"><span class="site-jd" aria-hidden="true">JD</span>京东</button>
+            <button data-command="打开淘宝"><span class="site-taobao" aria-hidden="true">淘</span>淘宝</button>
+            <button data-command="打开知乎"><span class="site-zhihu" aria-hidden="true">知</span>知乎</button>
+            <button data-command="打开哔哩哔哩">
+              <span class="site-bili" aria-hidden="true"
+                ><svg viewBox="0 0 32 32">
+                  <path d="m9 3 5 5m9-5-5 5" />
+                  <rect x="3" y="8" width="26" height="20" rx="6" />
+                  <path d="M11 15v5m10-5v5" /></svg></span
+              >哔哩哔哩
+            </button>
+            <button data-command="打开百度"><span class="site-baidu" aria-hidden="true">度</span>百度</button>
+            <button id="openBrowser" data-command="打开浏览器" aria-label="打开浏览器起始页">
+              <span class="site-browser" aria-hidden="true"
+                ><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" /></svg></span
+              >新标签页
+            </button>
+          </nav>
+          <div id="prompts" aria-label="连续指令示例">
+            <button data-command="在B站搜索大熊猫，打开第二个">在 B 站搜大熊猫，打开第二个</button>
+            <button data-command="在知乎搜索人工智能，向下滑">去知乎搜人工智能，向下滑</button>
+          </div>
           <div class="notice" aria-live="polite">
             <div class="task-buttons">
               <button id="cancel" hidden>停止任务</button>
-              <button id="floating" hidden>悬浮窗 ↗</button>
+              <button id="floating" title="悬浮窗" aria-label="悬浮窗" hidden>
+                <svg viewBox="0 0 24 24">
+                  <rect x="2.5" y="4" width="19" height="16" rx="3" />
+                  <rect x="11" y="11" width="7" height="5.5" rx="1" /></svg
+                ><span>悬浮窗</span>
+              </button>
             </div>
             <div id="transcript"></div>
             <ol id="steps"></ol>
@@ -99,8 +137,13 @@
           </div>
         </section>
         <p class="privacy">
-          <svg><use href="#shield" /></svg>仅浏览商品，不加购、不下单、不付款
+          <svg><use href="#shield" /></svg>仅浏览与搜索，不执行登录或交易
         </p>
+        <div id="connections">
+          <button id="attach" hidden>连接其他网页</button>
+          <button id="install">连接浏览器扩展 ↗</button>
+        </div>
+        <a id="modeLink" href="?mode=guide">切换到选款模式</a>
       </aside>
       <section class="catalog" aria-labelledby="title">
         <div class="section-top">
@@ -109,7 +152,7 @@
             <p id="origin">京东公开榜单选款 · 说编号时请以本页为准</p>
           </div>
           <button class="outline" id="back" hidden>← 返回列表</button>
-          <button class="outline" id="sync">京东扩展</button>
+          <button class="outline" id="sync">浏览器扩展</button>
         </div>
         <section class="example">
           <b>试试连续指令</b>
@@ -126,21 +169,19 @@
       </section>
     </main>
     <dialog id="help" aria-labelledby="help-title">
-      <h2 id="help-title">京东滚动与搜索同步</h2>
-      <p>导购页直接支持“向下滑”“向上滑”“回到顶部”和“滑到底部”。控制另一个窗口中的京东页面需要安装扩展 2.0。</p>
+      <h2 id="help-title">连接浏览器扩展</h2>
+      <p>直接打开网站和搜索无需扩展。安装后，助手还可以滚动页面、同步标题、按编号或标题打开结果。</p>
       <ol>
-        <li>
-          下载并解压<a href="/jd-voice-bridge.zip" download>京东语音扩展 2.0</a>。如果已安装
-          旧版本，请替换原文件，在扩展管理页重新加载并确认新增的网站权限。
-        </li>
-        <li>打开 Chrome 或 Edge 的扩展管理页，打开开发者模式，选择“加载已解压的扩展程序”，选中解压目录。</li>
-        <li>
-          用 127.0.0.1 或 localhost 的 7867
-          端口打开此页，重新说“打开京东”或“搜索羽绒服”。看到“京东扩展已连接”后，说“向下滑”。
-        </li>
+        <li>下载并解压<a href="/voice-browser.zip" download>语音浏览器扩展 3.0</a>。</li>
+        <li>在 Chrome 或 Edge 扩展管理页开启开发者模式，选择“加载已解压的扩展程序”。升级时请替换旧文件并重新加载。</li>
+        <li>刷新本机 7867 端口的助手页，试试“在 B 站搜索大熊猫，打开第二个”。</li>
       </ol>
       <p>
-        扩展可滚动导购页打开的京东首页、搜索和商品详情。登录和验证页不能操作。搜索和详情页会同步商品编号、标题、图片、价格、评价、规格与店铺。语音任务结束后会向本机模型返回最多六件商品的摘要。未同步时停止自动选款。
+        要浏览其他 HTTPS
+        页面，先点“连接其他网页”，再在目标页点击工具栏的扩展图标。助手可读取页面标题和章节标题、滚动和定位章节。请勿连接含有敏感信息的页面。
+      </p>
+      <p>
+        只控制助手配对的标签页。按助手页的编号选择。遇到登录、验证请手动处理后重新搜索。每次最多向模型返回六条结果的摘要。
       </p>
       <form method="dialog"><button class="outline">知道了</button></form>
     </dialog>

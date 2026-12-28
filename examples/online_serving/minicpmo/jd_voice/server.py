@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
-"""Loopback-only browser client for a MiniCPM-o JD voice demo."""
+"""Loopback-only client for the MiniCPM-o realtime voice browser."""
 
 import argparse
 import asyncio
@@ -8,8 +8,10 @@ import html
 import json
 import logging
 import sys
+import webbrowser
 from io import BytesIO
 from pathlib import Path
+from threading import Thread
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
@@ -66,33 +68,50 @@ async def save_note(text):
 
 
 async def interact(socket, session):
-    turn = 0
-    waiting = False
-    await socket.send_json({"type": "ready"})
-    async for message in socket:
-        if message.type == WSMsgType.BINARY and not waiting:
-            await session.append(message.data)
-            continue
-        if message.type == WSMsgType.BINARY:
-            raise ValueError("Browser result required before the next utterance")
-        if message.type != WSMsgType.TEXT:
-            break
-        event = json.loads(message.data)
-        if not isinstance(event, dict):
-            raise ValueError("Invalid message")
-        if event.get("type") == "end" and not waiting:
-            command = await session.finish()
+    pending = {}
+
+    async def read_model():
+        turn = 0
+        while True:
+            command = await session.next_command()
+            if command is None:
+                continue
+            call_id, args = command
+            if args["text"] == "忽略":
+                await session.output(call_id, {"ok": False, "error": "ignored"})
+                continue
             turn += 1
-            waiting = True
-            await socket.send_json({"type": "command", "turn": turn, **command})
-        elif event.get("type") == "result" and waiting and event.get("turn") == turn:
-            result = event.get("result")
+            pending[turn] = call_id
+            await socket.send_json({"type": "command", "turn": turn, **args})
+
+    async def read_browser():
+        async for message in socket:
+            if message.type == WSMsgType.BINARY:
+                await session.append(message.data)
+                continue
+            if message.type != WSMsgType.TEXT:
+                break
+            event = json.loads(message.data)
+            if not isinstance(event, dict) or event.get("type") != "result":
+                raise ValueError("Unexpected task event")
+            turn, result = event.get("turn"), event.get("result")
+            if type(turn) is not int or turn not in pending:
+                raise ValueError("Unknown or settled browser task")
             if not isinstance(result, dict) or type(result.get("ok")) is not bool or len(message.data) > 4096:
                 raise ValueError("Invalid task result")
-            await session.settle(result)
-            waiting = False
-        else:
-            raise ValueError("Unexpected task event")
+            # MiniCPM-o consumes this result on the next real microphone unit.
+            await session.output(pending.pop(turn), result)
+
+    await socket.send_json({"type": "ready"})
+    tasks = [asyncio.create_task(read_browser()), asyncio.create_task(read_model())]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def create_app(model_port=18757, *, apple_notes=False):
@@ -134,7 +153,7 @@ def create_app(model_port=18757, *, apple_notes=False):
                 async with ClientSession() as client, open_session(client, model_port) as session:
                     await interact(socket, session)
             except (TimeoutError, ClientError, OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
-                LOG.warning("JD session ended (%s)", type(exc).__name__)
+                LOG.warning("Browser session ended (%s)", type(exc).__name__)
                 if not socket.closed:
                     await socket.close(code=1011, message=b"Session ended")
         return socket
@@ -157,7 +176,7 @@ def create_app(model_port=18757, *, apple_notes=False):
     async def bridge(_request):
         buffer = BytesIO()
         with ZipFile(buffer, "w") as archive:
-            for name in ("manifest.json", "search.js", "scroll.js"):
+            for name in ("manifest.json", "controller.js", "router.js", "content.js", "outline.js", "search.js"):
                 archive.write(ROOT / "extension" / name, name)
         return web.Response(body=buffer.getvalue(), content_type="application/zip")
 
@@ -168,18 +187,41 @@ def create_app(model_port=18757, *, apple_notes=False):
     app.router.add_post("/api/voice", command)
     app.router.add_get("/api/session", realtime)
     app.router.add_post("/api/notes", notes)
+    app.router.add_get("/voice-browser.zip", bridge)
     app.router.add_get("/jd-voice-bridge.zip", bridge)
     app.router.add_get("/", index)
     app.router.add_static("/", WEB)
     return app
 
 
+def open_browser(port: int) -> None:
+    url = f"http://127.0.0.1:{port}/"
+    try:
+        if webbrowser.open_new_tab(url):
+            return
+    except (OSError, webbrowser.Error) as exc:
+        LOG.warning("Browser launch failed (%s)", type(exc).__name__)
+    LOG.warning("Open %s in a browser to start the assistant", url)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=7867)
     parser.add_argument("--model-port", type=int, default=18757)
+    parser.add_argument("--open-browser", action="store_true", help="Open the assistant in this computer's browser")
     parser.add_argument("--apple-notes", action="store_true", help="Allow creating notes on this Mac")
     args = parser.parse_args()
     if args.apple_notes and sys.platform != "darwin":
         parser.error("--apple-notes requires running this web server on macOS")
-    web.run_app(create_app(args.model_port, apple_notes=args.apple_notes), host="127.0.0.1", port=args.port)
+    if args.open_browser and not 1 <= args.port <= 65535:
+        parser.error("--open-browser requires a fixed port between 1 and 65535")
+
+    def on_listening(message: str) -> None:
+        # aiohttp announces the site after binding. Desktop launchers may block.
+        print(message)
+        if args.open_browser:
+            Thread(target=open_browser, args=(args.port,), daemon=True).start()
+
+    web.run_app(
+        create_app(args.model_port, apple_notes=args.apple_notes), host="127.0.0.1", port=args.port, print=on_listening
+    )

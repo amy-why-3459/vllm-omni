@@ -1,13 +1,21 @@
 {
   "manifest_version": 3,
-  "name": "京东语音导购 · 浏览与比较",
-  "version": "2.0.0",
-  "description": "在本机导购页打开的京东窗口滚动并同步商品公开信息。",
+  "name": "实时语音浏览器 · MiniCPM-o",
+  "version": "3.0.0",
+  "description": "在本机助手打开的标签页中滚动、读取搜索结果和按编号浏览。",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "action": { "default_title": "将此页连接到正在等待的语音助手" },
+  "background": { "service_worker": "router.js" },
   "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*", "http://localhost/*"],
+      "js": ["controller.js"],
+      "run_at": "document_start"
+    },
     {
       "matches": ["https://search.jd.com/Search*", "https://search.jd.com/search*", "https://item.jd.com/*.html*"],
       "js": ["search.js"],
-      "run_at": "document_idle"
+      "run_at": "document_start"
     },
     {
       "matches": [
@@ -15,10 +23,33 @@
         "https://global.jd.com/",
         "https://search.jd.com/Search*",
         "https://search.jd.com/search*",
-        "https://item.jd.com/*.html*"
+        "https://item.jd.com/*.html*",
+        "https://www.baidu.com/",
+        "https://www.baidu.com/s?*",
+        "https://baike.baidu.com/item/*",
+        "https://www.zhihu.com/",
+        "https://www.zhihu.com/search?*",
+        "https://www.zhihu.com/question/*",
+        "https://zhuanlan.zhihu.com/p/*",
+        "https://www.bilibili.com/",
+        "https://search.bilibili.com/all*",
+        "https://www.bilibili.com/video/*",
+        "https://www.bilibili.com/zh-Hans/",
+        "https://www.bilibili.com/zh-Hant/",
+        "https://www.bilibili.com/en/",
+        "https://search.bilibili.com/zh-Hans/all*",
+        "https://search.bilibili.com/zh-Hant/all*",
+        "https://search.bilibili.com/en/all*",
+        "https://www.bilibili.com/zh-Hans/video/*",
+        "https://www.bilibili.com/zh-Hant/video/*",
+        "https://www.bilibili.com/en/video/*",
+        "https://www.taobao.com/",
+        "https://s.taobao.com/search?*",
+        "https://item.taobao.com/item.htm?*",
+        "https://detail.tmall.com/item.htm?*"
       ],
-      "js": ["scroll.js"],
-      "run_at": "document_idle"
+      "js": ["content.js"],
+      "run_at": "document_end"
     }
   ]
 }

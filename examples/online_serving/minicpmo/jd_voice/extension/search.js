@@ -3,9 +3,6 @@
 
 // Only public product fields are collected. Never scrape the whole page or account widgets.
 ;(() => {
-  const parent = window.opener
-  if (!parent) return
-  const allowed = new Set(['http://127.0.0.1:7867', 'http://localhost:7867'])
   const field = (node, selector, max) =>
     node.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim().slice(0, max) || ''
   function extract(card, sku, link) {
@@ -58,16 +55,5 @@
     }
     return [...rows.values()]
   }
-  let last = 0
-  window.addEventListener('message', ({ source, origin, data }) => {
-    if (source !== parent || !allowed.has(origin) || data?.type !== 'jd-read-v2') return
-    if (!Number.isSafeInteger(data.id) || data.id <= last) return
-    last = data.id
-    const page = new URL(location.href)
-    const sku = page.hostname === 'item.jd.com' && page.pathname.match(/^\/(\d{5,18})\.html$/)?.[1]
-    const query = page.hostname === 'search.jd.com' && page.searchParams.get('keyword')
-    if (!query && !sku) return
-    const items = sku ? [extract(document, sku)].filter(Boolean) : collect()
-    parent.postMessage({ type: 'jd-items-v2', id: last, query, sku, items }, origin)
-  })
+  globalThis.readProducts = (sku) => (sku ? [extract(document, sku)].filter(Boolean) : collect())
 })()

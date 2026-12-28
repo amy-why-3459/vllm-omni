@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
-export const HOME = 'https://www.jd.com/'
-export const SEARCH = 'https://search.jd.com/Search'
-export const NO_ACTION = '没有执行操作。可以说“搜索羽绒服”“向下滑”或“打开第二件”。'
-export const INVALID = '只能浏览商品，不能加购、下单或支付。'
+import { sites } from './sites.mjs'
+
+export const START = './?mode=start'
+export const NO_ACTION = '未识别指令。试试“打开浏览器”或“在京东搜索耳机”。'
+export const INVALID = '仅支持浏览和搜索，不能登录、发帖、加购、下单或支付。'
 export const forbidden =
-  /登录|验证码|密码|领券|收藏|加入购物袋|买单|现在买|下单|支付|结算|加购|购物车|购买|付款|转账|确认收货|提交订单|买下|买第|付钱|下个单/
+  /登录|验证码|密码|发帖|发布评论|发送私信|自动点赞|领券|收藏|加入购物袋|买单|现在买|下单|支付|结算|加购|购物车|购买|付款|转账|确认收货|提交订单|买下|买第|付钱|下个单/
 export const cancel = /不要|不用|不想|别|取消|停止|不看|不打开|忽略/
+const validKeyword = (q) =>
+  !cancel.test(q) && /^[\p{Script=Han}a-zA-Z0-9 .+_-]{1,48}$/u.test(q) && /[\p{Script=Han}a-zA-Z0-9]/u.test(q)
+
 export function number(word) {
   if (/^\d+(\.\d+)?$/.test(word)) return Number(word)
   const digits = '零一二三四五六七八九'
@@ -70,9 +74,15 @@ const directions = new Map([
 function scrollDirection(text) {
   const phrase = text
     .replace(/^(?:请|麻烦|帮我|给我|再|继续|把页面|页面|屏幕)+/, '')
-    .replace(/(?:一下子|一下|一点点|一点儿|一点|一页|看看|一些|点儿|点|吧|好吗|谢谢)+$/, '')
-  if (/^(?:回到|返回|回|到|滑到|划到|滚到|翻到)(?:最上面|最上方|页顶|顶部|顶端|顶)$/.test(phrase)) return 'top'
-  if (/^(?:回到|到|滑到|划到|滚到|翻到)(?:最下面|最下方|页底|底部|底端|底)$/.test(phrase)) return 'bottom'
+    .replace(/(?:一下子|一下|一点点|一点儿|一点|一页|看看|一些|点儿|点|吧|好吗|谢谢|页面|网页|屏幕)+$/, '')
+  if (
+    /^(?:回到|返回|回|到|滑到|划到|滚到|翻到|滚动到|滑动到)(?:页面|网页)?(?:最上面|最上方|页顶|顶部|顶端|顶)$/.test(
+      phrase,
+    )
+  )
+    return 'top'
+  if (/^(?:回到|到|滑到|划到|滚到|翻到|滚动到|滑动到)(?:页面|网页)?(?:最下面|最下方|页底|底部|底端|底)$/.test(phrase))
+    return 'bottom'
   const match =
     phrase.match(/^(?:向|往|朝)?([上下])(?:滑|划|翻|滚)(?:动|页|屏|一屏|一滑)?$/) ||
     phrase.match(/^(?:向|往|朝)([上下])(?:看|拉|走)?$/) ||
@@ -87,11 +97,18 @@ export function fromText(raw) {
   if (cancel.test(text) || /[/:=&#%]/u.test(text)) return { action: 'ignore' }
   const direction = scrollDirection(text)
   if (direction) return { action: 'scroll', direction }
-  if (/返回|回到列表|上一页/.test(text)) return { action: 'back' }
+  if (
+    /^(?:查看|读取|刷新|显示|看看)(?:一下)?(?:当前)?(?:网页|页面|目录|章节|列表|结果|搜索结果)(?:内容|标题)?$/.test(
+      text,
+    )
+  )
+    return { action: 'inspect' }
+  if (/^(?:(?:返回|回到)(?:上一个?|上次的?)?(?:搜索)?(?:结果)?(?:列表|页面|页)?|上一页|后退)$/.test(text))
+    return { action: 'back' }
   if ((text.match(/第/g) || []).length > 1) return { action: 'ignore' }
-  if (/最后一[件款个条]/.test(text)) return { action: 'detail', index: -1 }
+  if (/最后一(?:件|款|个|条|篇|部|个视频|个结果)/.test(text)) return { action: 'detail', index: -1 }
   const n =
-    text.match(/第([0-9]+|[一二三四五六七八九十两]{1,3})(?:件|款|个|号|条|商品|羽绒服|$)/) ||
+    text.match(/第([0-9]+|[一二三四五六七八九十两]{1,3})(?:件|款|个|号|条|篇|部|章|节|段|商品|视频|结果|羽绒服|$)/) ||
     text.match(/^(?:打开|看看|选择|选|查看)?([0-9]+|[一二三四五六七八九十两]{1,3})(?:号|$)/)
   if (n)
     return {
@@ -112,29 +129,49 @@ export function resolveCommand(command, rows) {
   const { action, index, keyword = '' } = command || {}
   if (typeof keyword !== 'string') return { error: NO_ACTION }
   if (action === 'blocked' || forbidden.test(keyword)) return { error: INVALID }
+  if (action === 'browser') return { action, url: START, label: '打开浏览器' }
+  const site = command.site ?? 'jd'
+  const target = sites.get(site)
+  if (!target) return { error: NO_ACTION }
+  if (action === 'home') {
+    return { action, site, url: target.home, label: '打开' + target.name, message: '已请求打开' + target.name + '首页' }
+  }
+  if (action === 'search') {
+    const q = target.products ? keyword.trim().replace(/羽绒衣|羽绒外套/g, '羽绒服') : keyword.trim()
+    if (!validKeyword(q)) return { error: '请输入有效的搜索词，最多 48 个字符。' }
+    const url = new URL(target.search)
+    url.searchParams.set(target.param, q)
+    if (target.products) url.searchParams.set('enc', 'utf-8')
+    const label = target.name + '搜索“' + q + '”'
+    return { action, site, url: url.href, query: q, label, message: '已请求' + label }
+  }
   if (action === 'scroll' && directions.has(command.direction)) {
     return { action, direction: command.direction, label: directions.get(command.direction) }
   }
-  if (action === 'home') return { action, url: HOME, label: '打开京东', message: '已请求打开京东首页' }
-  if (action === 'search') {
-    const q = keyword.trim().replace(/羽绒衣|羽绒外套/g, '羽绒服')
-    if (cancel.test(q) || !/^[\p{Script=Han}a-zA-Z0-9 .+_-]{1,48}$/u.test(q) || !/[\p{Script=Han}a-zA-Z0-9]/u.test(q))
-      return { error: '请输入有效的商品关键词，最多 48 个字符。' }
-    const url = new URL(SEARCH)
-    url.searchParams.set('keyword', q)
-    url.searchParams.set('enc', 'utf-8')
-    return { action, url: url.href, query: q, label: '搜索' + q, message: '已请求京东搜索“' + q + '”' }
-  }
   if (action === 'back') return { action, label: '返回列表', message: '已回到选款列表' }
   if (action === 'detail') {
-    if (!rows.length) return { error: '当前列表为空，请先搜索商品。' }
+    if (!rows.length) return { error: '当前列表为空，请先搜索并同步结果。' }
     if (!Number.isInteger(index) || (index !== -1 && (index < 1 || index > rows.length)))
-      return { error: '请说清商品编号，可选 1 到 ' + rows.length + '。' }
+      return { error: '请说清结果编号，可选 1 到 ' + rows.length + '。' }
     const position = index === -1 ? rows.length : index
     const item = rows[position - 1]
+    if (!target.products) {
+      if (item?.site !== site || !item.href || target.result(new URL(item.href)) !== item.href)
+        return { error: '结果已失效，请重新搜索。' }
+      return {
+        action,
+        site,
+        index: position,
+        url: item.href,
+        item,
+        label: '打开第 ' + position + ' 个',
+        message: '已请求打开 ' + item.title,
+      }
+    }
     if (!item || !safeSku(item.sku)) return { error: '当前列表没有该商品，请重新选择。' }
     return {
       action,
+      site,
       index: position,
       url: 'https://item.jd.com/' + item.sku + '.html',
       item,

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 import { cleanItem, resolveCommand, shortlist } from './actions.mjs'
-import { JDWindow, waitFor } from './browser.mjs'
-import { plan, voicePlan, selectRows, describe, report } from './tasks.mjs'
+import { sites } from './sites.mjs'
+import { BrowserWindow, PageChangedError, waitFor } from './browser.mjs'
+import { plan, voicePlan, selectRows, describe, report, typedPlan, findResult } from './tasks.mjs'
 import { Microphone } from './voice.mjs'
 
 const $ = (id) => document.getElementById(id)
@@ -13,15 +14,44 @@ function element(tag, cls, text) {
   return node
 }
 
-const catalog = (await (await fetch('./products.json')).json()).map(cleanItem).filter(Boolean)
+// Only the optional JD guide may use a local sample catalog.
+const webMode = new URLSearchParams(location.search).get('mode') !== 'guide'
+const idleTitle = webMode ? '语音浏览器' : '想看哪一件？'
+const idleHint = webMode ? $('intro').textContent : '开启麦克风，说出你的购物指令。'
+document.body.classList.toggle('web-mode', webMode)
+$('headline').textContent = idleTitle
+if (webMode) {
+  $('openShop')
+    .closest('.commands')
+    .querySelectorAll('button:not(#openSecond)')
+    .forEach((button) => button.remove())
+  $('openSecond').textContent = '打开第二个'
+  $('openSecond').dataset.command = '打开第二个'
+  document.querySelector('#sites [data-command="打开京东"]').id = 'openShop'
+  $('dock').append(document.querySelector('.signal'), $('mic'), $('floating'))
+  $('command').placeholder = '搜索内容或输入指令'
+  $('status').textContent = ''
+  $('modeLink').textContent = '京东选款'
+} else {
+  $('sites').remove()
+  $('engine').value = 'jd'
+  $('brandName').textContent = '京东语音导购'
+  document.title = '京东语音导购 · MiniCPM-o 5.5'
+  $('modeLink').href = './'
+  $('modeLink').textContent = '返回浏览器'
+}
+const catalog = webMode ? [] : (await (await fetch('./products.json')).json()).map(cleanItem).filter(Boolean)
+let snapshotSite = webMode ? null : 'jd'
 let items = catalog,
-  query = '羽绒服',
-  source = '京东公开榜单选款'
-const bridge = new JDWindow(() => {
-  $('bridgeHint').hidden = true
-  $('bridgeStatus').textContent = '京东扩展已连接'
-  bridge.send({ type: 'jd-status-v2', label: $('status').textContent.slice(0, 80) })
-})
+  query = webMode ? '' : '羽绒服',
+  source = webMode ? '浏览器' : '京东公开榜单选款'
+const bridge = new BrowserWindow(
+  (site) => {
+    $('bridgeHint').hidden = true
+    $('bridgeStatus').textContent = sites.get(site).name + '网页已连接'
+  },
+  { tab: webMode },
+)
 let active,
   note = '',
   useNotes = false,
@@ -32,12 +62,41 @@ let detail = null,
 let live = false,
   needsSync = false,
   selection = []
+let lastNotice = 0
+
+function syncAssistant() {
+  const state = $('mic').dataset.state || 'idle'
+  const listening = state === 'listening'
+  const headline = active ? '正在执行' : listening ? '正在聆听' : state === 'idle' ? '浏览器语音助手' : '正在连接'
+  if (webMode) {
+    $('micText').textContent = mic ? headline : '开启语音'
+    $('mic').setAttribute('aria-label', mic ? '停止语音' : '开启语音')
+    $('mic').title = mic ? '停止语音' : '开启语音'
+    $('dock').dataset.state = state
+  }
+  if (floating && !floating.closed) {
+    const doc = floating.document
+    doc.body.dataset.state = state
+    doc.querySelector('strong').textContent = headline
+    const toggle = doc.getElementById('toggle')
+    const blocked = !$('blocked').hidden
+    toggle.disabled = !blocked && $('mic').disabled
+    toggle.textContent = blocked ? '继续' : mic ? '停止' : '开启'
+    toggle.setAttribute('aria-label', blocked ? '继续打开网页' : mic ? '停止语音' : '开启语音')
+  }
+  if (webMode && mic && bridge.connected && !active && Date.now() - lastNotice > 3500) {
+    bridge.status(headline)
+  }
+}
 
 function notify(text, error = false) {
+  lastNotice = Date.now()
   $('status').textContent = text
   $('status').dataset.error = error
   if (floating && !floating.closed) floating.document.getElementById('live').textContent = text
-  bridge.send({ type: 'jd-status-v2', label: text.slice(0, 80) })
+  bridge.startTab?.postMessage({ type: 'start-status', label: text }, location.origin)
+  if (active) bridge.status('语音助手 · 正在执行')
+  syncAssistant()
 }
 
 function stopTask() {
@@ -45,43 +104,74 @@ function stopTask() {
   active = null
   $('blocked').hidden = $('cancel').hidden = true
   $('retry').onclick = null
+  syncAssistant()
+}
+
+function clearResults() {
+  items = []
+  detail = null
+  live = needsSync = false
+  snapshotSite = null
+  query = ''
+  source = '浏览器'
+  $('bridgeStatus').textContent = ''
+  render()
 }
 
 async function navigate(page, signal) {
   signal.throwIfAborted()
+  // Discard old ordinals even if the new tab is blocked or pairing is cancelled.
+  if ((live || needsSync) && ['browser', 'home', 'search'].includes(page.action)) {
+    if (bridge.manual) bridge.reset()
+    clearResults()
+  }
   $('bridgeStatus').textContent = ''
   $('bridgeHint').hidden = true
-  if (bridge.open(page)) return
+  if (await bridge.open(page, signal)) return
   $('retry').textContent = '点击继续 · ' + page.label + ' ↗'
   $('blocked').hidden = false
   notify('浏览器拦截了新窗口。请点击继续。', true)
   let opened = false
-  $('retry').onclick = () => {
-    if (!signal.aborted && bridge.open(page)) {
-      opened = true
-      $('blocked').hidden = true
+  let failure
+  $('retry').onclick = async () => {
+    if (signal.aborted) return
+    $('retry').disabled = true
+    try {
+      if (await bridge.open(page, signal)) {
+        opened = true
+        $('blocked').hidden = true
+        syncAssistant()
+      }
+    } catch (error) {
+      failure = error
+    } finally {
+      $('retry').disabled = false
     }
   }
-  if (!(await waitFor(() => opened, signal, 25000))) throw Error('未打开京东，任务已取消。')
+  if (!(await waitFor(() => opened || failure, signal, 25000))) throw Error('未打开网页，任务已取消。')
+  if (failure) throw failure
   $('retry').onclick = null
 }
 
 function missingBridge() {
   $('bridgeHint').hidden = false
-  throw Error('未同步到京东商品，已暂停自动操作。请检查扩展、登录和验证状态，然后重新搜索。')
+  const name = sites.get(snapshotSite)?.name || '网页'
+  const what = snapshotSite === 'jd' ? '京东商品' : name + '结果'
+  throw Error('未同步到' + what + '，已停止后续操作。请检查扩展、登录或验证状态，然后重新搜索。')
 }
 
 function addRows(rows) {
-  const bySku = new Map(items.map((item) => [item.sku, item]))
+  const byId = new Map(items.map((item) => [item.sku || item.href, item]))
   for (const row of rows) {
-    const prev = bySku.get(row.sku)
+    const id = row.sku || row.href
+    const prev = byId.get(id)
     if (!prev) {
-      if (bySku.size < 60) bySku.set(row.sku, row)
+      if (byId.size < 60) byId.set(id, row)
     } else {
       for (const [key, value] of Object.entries(row)) if (value) prev[key] = value
     }
   }
-  items = [...bySku.values()]
+  items = [...byId.values()]
 }
 
 async function more(signal) {
@@ -94,8 +184,74 @@ async function more(signal) {
   return true
 }
 
+async function performOutline(step, signal) {
+  if (step.action === 'inspect') {
+    items = await bridge.outline('read', null, signal)
+    query = bridge.title || '页面目录'
+    render()
+    notify(query + ' · ' + items.length + ' 个标题')
+    return 'page_read'
+  }
+  if (step.action === 'scroll' || step.action === 'back') {
+    const delta = await bridge.scroll(step.direction || 'top', signal)
+    notify(delta ? '已滚动到指定位置。' : '已到页面边界。')
+    return delta ? 'scrolled' : 'boundary'
+  }
+  if (step.action === 'find' || step.action === 'detail') {
+    const index = step.action === 'find' ? findResult(items, step.term) : step.index === -1 ? items.length : step.index
+    if (!Number.isInteger(index) || index < 1 || index > items.length) throw Error('请按目录中显示的编号选择。')
+    await bridge.outline('jump', index, signal)
+    notify('已定位到第 ' + index + ' 个标题 · ' + items[index - 1].title)
+    return 'heading_located'
+  }
+  throw Error('已连接的页面只支持查看目录、定位标题和滚动。')
+}
+
 async function perform(step, signal, next) {
   signal.throwIfAborted()
+  if (step.action === 'browser') {
+    const page = resolveCommand(step, [])
+    if (page.error) throw Error(page.error)
+    const site = bridge.startTab ? $('engine').value : 'baidu'
+    await navigate(page, signal)
+    signal.throwIfAborted()
+    $('engine').value = site
+    $('examples').hidden = true
+    clearResults()
+    notify('已打开浏览器起始页。可以继续说“在知乎搜索摄影”。')
+    return 'browser_opened'
+  }
+  if (bridge.manual && !['home', 'search'].includes(step.action)) return performOutline(step, signal)
+  const site = step.site || snapshotSite || 'jd'
+  const target = sites.get(site)
+  const products = target.products
+  if (!['home', 'search'].includes(step.action) && snapshotSite && site !== snapshotSite)
+    throw Error('当前网站与上次结果不一致，请先在此网站搜索。')
+  if (['compare', 'save'].includes(step.action) && !products) throw Error('仅支持比较和保存京东商品。')
+  if (step.action === 'inspect') {
+    if (!bridge.page) throw Error('请先打开网页。')
+    const rows = await bridge.read(signal, 2500)
+    if (!bridge.connected || (bridge.page.action === 'search' && !rows)) missingBridge()
+    if (rows) {
+      if (bridge.page.action === 'search') items = []
+      addRows(rows)
+      live = true
+      needsSync = false
+      source = target.name + '搜索页同步'
+      render()
+    }
+    notify((bridge.title || target.name) + (rows ? ' · 已同步 ' + items.length + ' 条结果' : ''))
+    return 'page_read'
+  }
+  if (step.action === 'find') {
+    if (needsSync) missingBridge()
+    step = { action: 'detail', site, index: findResult(items, step.term) }
+  }
+  if (live && ['back', 'compare'].includes(step.action) && bridge.page && !(await bridge.current(signal)))
+    throw new PageChangedError('页面已变化，请重新搜索。')
+  if (webMode && step.action === 'back' && live && bridge.page?.action === 'detail') {
+    return perform({ action: 'search', site, keyword: query }, signal, next)
+  }
   if (step.action === 'compare') {
     if (needsSync) missingBridge()
     const pool = () => (detail ? [detail.item] : items)
@@ -136,24 +292,41 @@ async function perform(step, signal, next) {
       if (!(await more(signal))) break
     }
   }
-  const page = resolveCommand(step, items)
+  if (live && step.action === 'detail' && bridge.page && (!bridge.connected || !(await bridge.current(signal))))
+    throw new PageChangedError('页面已变化，请重新搜索。')
+  const page = resolveCommand({ ...step, site }, items)
   if (page.error) throw Error(page.error)
   if (page.action === 'scroll') {
     if (!bridge.connected) {
+      if (webMode) {
+        $('bridgeHint').hidden = false
+        throw Error(bridge.page ? '网页尚未连接，请检查扩展并重新打开网页。' : '请先打开网页或搜索。')
+      }
       if (bridge.page && (next || needsSync)) missingBridge()
       scrollLocal(page.direction, !!bridge.page)
       return 'guide_scroll'
     }
     const delta = await bridge.scroll(page.direction, signal)
-    if (delta && live && bridge.page.action === 'search') {
+    if (delta && bridge.page.action === 'search') {
       const rows = await bridge.read(signal, 1800)
-      if (rows) addRows(rows)
+      if (rows) {
+        addRows(rows)
+        live = true
+        needsSync = false
+        source = target.name + '搜索页同步'
+      }
       render()
     }
-    notify(delta ? '京东页面已向' + (delta > 0 ? '下' : '上') + '滚动。' : '已到页面边界或无法继续滚动。')
+    notify(delta ? target.name + '页面已向' + (delta > 0 ? '下' : '上') + '滚动。' : '已到页面边界或无法继续滚动。')
     return delta ? 'scrolled' : 'boundary'
   }
   if (page.action === 'back') {
+    if (webMode) {
+      if (!live || bridge.page?.action !== 'search') throw Error('还没有可返回的搜索列表，请先搜索。')
+      bridge.targetTab?.focus()
+      notify('当前已在' + target.name + '搜索列表。')
+      return 'search_loaded'
+    }
     bridge.reset()
     $('bridgeStatus').textContent = ''
     detail = null
@@ -164,38 +337,51 @@ async function perform(step, signal, next) {
   }
   await navigate(page, signal)
   signal.throwIfAborted()
+  snapshotSite = $('engine').value = site
   detail = page.action === 'detail' ? page : null
   if (page.action === 'home' || page.action === 'search') {
-    query = page.query || '羽绒服'
+    query = page.query || (webMode ? '' : '羽绒服')
     live = false
     needsSync = page.action === 'search'
     $('examples').hidden = true
-    source = needsSync ? '等待京东搜索结果' : '京东公开榜单选款'
-    items = needsSync ? [] : shortlist(catalog, query)
+    source = needsSync ? '等待' + target.name + '搜索结果' : webMode ? target.name + '网页' : '京东公开榜单选款'
+    items = needsSync || !products ? [] : shortlist(catalog, query)
   }
   render()
   notify(page.message)
   if (page.action === 'home') {
-    await waitFor(() => bridge.connected, signal, 1800)
+    await bridge.connect(signal)
+    if (webMode && !bridge.connected) notify(page.message + '。可以继续搜索，语音滚动需要连接扩展。')
     return bridge.connected ? 'home_loaded' : 'home_requested'
   }
-  const rows = await bridge.read(signal, page.action === 'search' ? 8500 : 4800)
+  const rows = await bridge.read(signal, page.action === 'search' ? 8500 : 7000)
   if (page.action === 'search') {
     if (!rows) {
-      if (!next && shortlist(catalog, query).length) {
+      if (products && !next && shortlist(catalog, query).length) {
         $('examples').hidden = false
       }
-      source = '未同步京东搜索页'
+      source = '未同步' + target.name + '搜索页'
       render()
+      if (webMode && (!next || (bridge.connected && ['scroll', 'inspect', 'home', 'search'].includes(next.action)))) {
+        $('bridgeHint').hidden = !bridge.connected
+        notify(
+          page.message + (bridge.connected ? '。未找到可安全打开的结果。' : '。尚未同步结果，请检查扩展或手动登录。'),
+        )
+        return 'search_requested'
+      }
       missingBridge()
     }
     items = rows
     needsSync = false
     live = true
-    source = '京东搜索页同步'
+    source = target.name + '搜索页同步'
     render()
-    notify('已同步 ' + rows.length + ' 件商品，请按导购页编号选择。')
+    notify('已同步 ' + rows.length + ' 条结果，请按助手页编号选择。')
     return 'search_loaded'
+  }
+  if (!products && bridge.connected) {
+    notify('已打开第 ' + page.index + ' 个 · ' + (bridge.title || page.item.title))
+    return 'detail_loaded'
   }
   if (rows) {
     addRows(rows)
@@ -204,7 +390,7 @@ async function perform(step, signal, next) {
     return 'detail_loaded'
   }
   if (next) missingBridge()
-  notify('已请求打开第 ' + page.index + ' 件，未收到详情页回执。')
+  notify('已请求打开第 ' + page.index + ' 个，未收到详情页回执。')
   return 'detail_requested'
 }
 
@@ -231,7 +417,7 @@ async function save(signal, notes) {
   return 'download_requested'
 }
 
-async function run(input) {
+async function run(input, typed = false, site = $('engine').value) {
   if (typeof input === 'string' || input.action) mic?.cancelQueued()
   stopTask()
   const controller = new AbortController()
@@ -243,7 +429,14 @@ async function run(input) {
   try {
     $('steps').replaceChildren()
     $('transcript').textContent = input.spoken || ''
-    const steps = typeof input === 'string' ? plan(input) : input.action ? [input] : voicePlan(input)
+    const steps =
+      typeof input === 'string'
+        ? (typed ? typedPlan : plan)(input, site)
+        : input.action
+          ? [input]
+          : voicePlan(input, site)
+    if (!webMode && steps.some((step) => step.action === 'browser' || (step.site && step.site !== 'jd')))
+      throw Error('其他网站请先切换到语音浏览器。')
     if (
       note &&
       steps.length === 2 &&
@@ -252,7 +445,7 @@ async function run(input) {
       steps[1].action === 'save'
     )
       steps.shift()
-    if (steps.some((step) => ['search', 'compare', 'detail', 'home'].includes(step.action))) {
+    if (steps.some((step) => ['browser', 'search', 'compare', 'detail', 'find', 'home'].includes(step.action))) {
       selection = []
       note = ''
       $('summary').hidden = true
@@ -260,8 +453,11 @@ async function run(input) {
     for (const [i, step] of steps.entries()) {
       signal.throwIfAborted()
       const label = {
-        home: '打开京东',
-        search: '搜索商品',
+        browser: '打开浏览器',
+        home: '打开' + (sites.get(step.site)?.name || ''),
+        search: (sites.get(step.site)?.name || '') + '搜索',
+        find: '匹配标题',
+        inspect: '查看页面',
         scroll: '滚动网页',
         detail: '查看详情',
         compare: '筛选和比较',
@@ -285,24 +481,32 @@ async function run(input) {
           : live
             ? items
             : []
+    const summary = { ok: true, steps: completed, site: snapshotSite, source, count: rows.length, title: bridge.title }
+    if (snapshotSite !== 'jd') {
+      return {
+        ...summary,
+        results: rows.slice(0, 6).map((row) => ({ index: items.indexOf(row) + 1, title: row.title.slice(0, 80) })),
+      }
+    }
     return {
-      ok: true,
-      steps: completed,
-      source,
-      count: rows.length,
-      products: rows
-        .slice(0, 6)
-        .map(({ sku, title, price, reviews, shop, specs }) => ({
-          sku,
-          title: title.slice(0, 50),
-          price,
-          reviews,
-          shop,
-          specs: specs.slice(0, 60),
-        })),
+      ...summary,
+      products: rows.slice(0, 6).map(({ sku, title, price, reviews, shop, specs }) => ({
+        sku,
+        title: title.slice(0, 50),
+        price,
+        reviews,
+        shop,
+        specs: specs.slice(0, 60),
+      })),
     }
   } catch (error) {
-    if (active === controller) notify(signal.aborted ? '任务已超时。' : error.message, true)
+    if (active === controller) {
+      if (!bridge.manual && error instanceof PageChangedError) {
+        bridge.reset()
+        clearResults()
+      }
+      notify(signal.aborted ? '任务已超时。' : error.message, true)
+    }
     return { ok: false, steps: completed, error: signal.aborted ? 'cancelled' : error.message.slice(0, 120) }
   } finally {
     clearTimeout(timeout)
@@ -333,11 +537,33 @@ function info(item) {
   return block
 }
 function render() {
-  $('title').replaceChildren(document.createTextNode(detail ? '商品详情' : query))
+  $('attach').textContent = bridge.manual ? '断开网页' : '连接其他网页'
+  document.body.classList.toggle('waiting', webMode && !items.length)
+  $('openSecond').hidden = webMode && items.length < 2
+  const links = snapshotSite && !sites.get(snapshotSite)?.products
+  document.body.classList.toggle('links', !!links)
+  $('title').replaceChildren(document.createTextNode(detail ? (links ? '当前页面' : '商品详情') : query))
   $('origin').textContent = source + (detail ? ' · 已选中 ' + detail.index + ' 号' : ' · 说编号时请以本页为准')
-  $('grid').hidden = $('sync').hidden = !!detail
+  $('grid').hidden = !!detail
+  $('sync').hidden = webMode || !!detail
   $('detail').hidden = $('back').hidden = !detail
   $('detail').replaceChildren()
+  if (links) {
+    $('grid').replaceChildren()
+    $('title').append(element('small', '', sites.get(snapshotSite)?.name || '页面目录'))
+    for (const [i, item] of items.entries()) {
+      if (detail && detail.index !== i + 1) continue
+      const line = element(detail ? 'div' : 'button', 'result')
+      line.append(
+        element('b', '', String(i + 1)),
+        element('strong', '', item.title),
+        element('small', '', item.href ? new URL(item.href).hostname : '定位标题'),
+      )
+      if (!detail) line.onclick = () => run({ action: 'detail', site: item.site, index: i + 1 })
+      $(detail ? 'detail' : 'grid').append(line)
+    }
+    return
+  }
   if (detail) {
     const { item, index } = detail
     const block = info(item)
@@ -351,8 +577,9 @@ function render() {
   $('title').append(element('small', '', items.length + ' 件'))
   $('grid').replaceChildren()
   if (!items.length) {
+    if (webMode) return
     $('grid').append(
-      element('p', 'empty', '请查看京东窗口。安装扩展 2.0 可同步实时商品，未收到结果时不会使用示例替代。'),
+      element('p', 'empty', '请查看京东窗口。安装扩展 3.0 可同步实时商品，未收到结果时不会使用示例替代。'),
     )
   }
   items.forEach((item, i) => {
@@ -388,18 +615,67 @@ function scrollLocal(direction, offline) {
 document.querySelectorAll('[data-command]').forEach((btn) => {
   btn.onclick = () => run(btn.dataset.command)
 })
+$('engine').onchange = () =>
+  bridge.startTab?.postMessage({ type: 'start-site', site: $('engine').value }, location.origin)
+window.addEventListener('message', ({ origin, source, data }) => {
+  if (origin !== location.origin || !source || source !== bridge.startTab) return
+  if (data?.type === 'start-ready') return $('engine').onchange()
+  if (!sites.has(data?.site)) return
+  if (data.type === 'start-site') $('engine').value = data.site
+  if (data.type === 'start-command' && typeof data.text === 'string' && data.text.length <= 256)
+    run(data.text, true, data.site)
+})
 $('form').onsubmit = (event) => {
   event.preventDefault()
-  run($('command').value)
+  run($('command').value, webMode)
   $('command').value = ''
 }
 $('back').onclick = () => run({ action: 'back' })
-$('sync').onclick = $('bridgeHelp').onclick = () => $('help').showModal()
+$('install').onclick = $('sync').onclick = $('bridgeHelp').onclick = () => $('help').showModal()
 
-$('cancel').onclick = () => {
+$('attach').onclick = async () => {
   mic?.cancelQueued()
   stopTask()
+  if (bridge.manual) {
+    bridge.reset()
+    clearResults()
+    return notify('已断开网页。')
+  }
+  const controller = (active = new AbortController())
+  $('cancel').hidden = false
+  $('steps').replaceChildren()
+  notify('请在 25 秒内切换到目标 HTTPS 页，点击工具栏的语音浏览器扩展图标。请勿连接敏感页面。')
+  try {
+    const outline = await bridge.attach(controller.signal)
+    controller.signal.throwIfAborted()
+    items = outline
+    query = bridge.title || '页面目录'
+    snapshotSite = 'page'
+    source = '手动连接'
+    live = true
+    needsSync = false
+    detail = null
+    selection = []
+    note = ''
+    $('engine').value = 'baidu'
+    $('summary').hidden = $('bridgeHint').hidden = true
+    $('bridgeStatus').textContent = '网页已连接'
+    render()
+    notify('已连接“' + query + '”，可以说“向下滑”“查看目录”或“跳到第二节”。')
+  } catch (error) {
+    if (!controller.signal.aborted) notify(error.message, true)
+  } finally {
+    if (active === controller) stopTask()
+  }
+}
+
+function cancelTask() {
+  stopTask()
   notify('已取消后续步骤。')
+}
+$('cancel').onclick = () => {
+  mic?.cancelQueued()
+  cancelTask()
 }
 $('examples').onclick = () => {
   stopTask()
@@ -407,6 +683,7 @@ $('examples').onclick = () => {
   $('examples').hidden = true
   $('bridgeStatus').textContent = ''
   needsSync = false
+  snapshotSite = 'jd'
   items = shortlist(catalog, query)
   source = '京东公开榜单示例'
   render()
@@ -417,7 +694,8 @@ $('sample').onclick = () => run($('sample').textContent)
 $('floating').hidden = !window.documentPictureInPicture
 $('floating').onclick = async () => {
   try {
-    floating = await documentPictureInPicture.requestWindow({ width: 370, height: 110 })
+    if (floating && !floating.closed) return floating.focus()
+    floating = await documentPictureInPicture.requestWindow({ width: 375, height: 96 })
     const doc = floating.document
     const link = doc.createElement('link')
     link.rel = 'stylesheet'
@@ -426,33 +704,37 @@ $('floating').onclick = async () => {
     doc.body.className = 'floating'
     const status = doc.createElement('p')
     status.id = 'live'
-    status.textContent = $('status').textContent
-    const label = doc.createElement('strong')
-    label.textContent = '京东语音助手 · MiniCPM-o 5.5'
-    doc.body.append(label, status)
+    status.textContent = $('status').textContent || 'MiniCPM-o 5.5 · 实时语音助手'
+    const text = doc.createElement('div')
+    text.append(doc.createElement('strong'), status)
+    const toggle = doc.createElement('button')
+    toggle.id = 'toggle'
+    toggle.onclick = () => ($('blocked').hidden ? $('mic') : $('retry')).click()
+    doc.body.append(document.querySelector('.signal').cloneNode(true), text, toggle)
+    syncAssistant()
   } catch {
     notify('请在允许画中画的桌面浏览器中开启悬浮窗。', true)
   }
 }
 function setState(state) {
   const [headline, intro] = {
-    idle: ['想看哪一件？', '开启麦克风，说出你的购物指令。'],
+    idle: [idleTitle, idleHint],
     starting: ['请允许使用麦克风', '请在浏览器的权限提示中点击“允许”。'],
-    listening: ['我在听，请说', '可以连续说多个步骤，说完稍作停顿。'],
-    speaking: ['正在听…', '说完后停顿，助手会自动识别。'],
-    processing: ['正在识别…', '下一句话会按顺序处理。'],
+    listening: ['我在听，请说', '可以连续说多个步骤。执行过程中也可以说“停止任务”。'],
   }[state]
   $('inputLevel').hidden = state === 'idle' || state === 'starting'
-  if (state !== 'speaking') $('level').value = 0
-  if (floating && !floating.closed) floating.document.querySelector('strong').textContent = '京东语音助手 · ' + headline
-  $('headline').textContent = headline
+  $('level').value = 0
+  $('headline').textContent = webMode ? idleTitle : headline
   $('intro').textContent = intro
   $('mic').dataset.state = state
   $('mic').setAttribute('aria-pressed', String(!!mic))
   $('micText').textContent = mic ? '停止语音' : '开启语音'
   $('mic').disabled = !mic && !ready
+  syncAssistant()
 }
+let indicator
 function stop() {
+  clearInterval(indicator)
   stopTask()
   mic?.close()
   mic = null
@@ -461,31 +743,32 @@ function stop() {
 $('mic').onclick = async () => {
   if (mic) {
     stop()
-    notify('麦克风已关闭。仍可点击款式或输入文字指令。')
+    notify('麦克风已关闭，仍可输入文字指令。')
     return
   }
-  const input = (mic = new Microphone(run, setState, (message) => {
-    if (mic === input) {
-      stop()
-      notify(typeof message === 'string' ? message : '麦克风已断开，请重新开启。', true)
-    }
-  }))
-  let heardVoice = false
+  const input = (mic = new Microphone(
+    run,
+    setState,
+    (message) => {
+      if (mic === input) {
+        stop()
+        notify(typeof message === 'string' ? message : '麦克风已断开，请重新开启。', true)
+      }
+    },
+    cancelTask,
+  ))
   input.onLevel = (rms) => {
     if (mic !== input) return
     $('level').value = Math.min(1, Math.sqrt(rms / 4500))
-    if (input.gate.active) heardVoice = true
   }
   setState('starting')
   notify('如果没有看到授权提示，请在地址栏的站点设置中允许麦克风。')
   try {
     await input.start()
     if (mic !== input) return
+    if (webMode) indicator = setInterval(syncAssistant, 2800)
     $('device').textContent = input.stream.getAudioTracks()[0].label || '麦克风'
-    setTimeout(() => {
-      if (mic === input && !heardVoice) $('intro').textContent = '尚未检测到语音，请检查麦克风选择和静音开关。'
-    }, 8000)
-    notify('麦克风已连接。请说“打开京东”或“搜索羽绒服”，说完稍作停顿。')
+    notify(webMode ? '麦克风已连接。可以说“打开浏览器”或“打开京东”。' : '麦克风已连接。请说“打开京东”或“搜索羽绒服”。')
   } catch (e) {
     if (mic !== input) return
     stop()
@@ -500,7 +783,10 @@ $('mic').onclick = async () => {
     )
   }
 }
-window.addEventListener('pagehide', stop)
+window.addEventListener('pagehide', () => {
+  stop()
+  bridge.reset()
+})
 async function check() {
   try {
     const res = await fetch('/api/status', { signal: AbortSignal.timeout(4500) })
@@ -513,7 +799,10 @@ async function check() {
   $('health').textContent = ready ? '模型就绪' : '模型未连接'
   $('health').dataset.ready = ready
   $('mic').disabled = !ready && !mic
-  if (!mic) $('intro').textContent = ready ? '开启麦克风，说出你的购物指令。' : '模型未连接，可先点击或输入指令。'
+  syncAssistant()
+  $('attach').hidden = !webMode || !bridge.installed
+  $('install').textContent = bridge.installed ? '扩展 3.0 已启用' : '连接浏览器扩展 ↗'
+  if (!mic) $('intro').textContent = ready ? idleHint : '语音模型未连接，可先点击网站或输入指令。'
   setTimeout(check, ready ? 15000 : 4000)
 }
 render()

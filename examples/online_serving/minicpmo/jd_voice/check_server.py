@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 """Offline checks for the loopback HTTP API, voice tool and extension package."""
 
+import asyncio
 import json
 import unittest
 from contextlib import asynccontextmanager
@@ -9,15 +10,41 @@ from io import BytesIO
 from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
+import pybase64
 from aiohttp import WSServerHandshakeError
 from aiohttp.test_utils import AioHTTPTestCase, TestClient, TestServer
-from server import create_app, save_note
-from voice import MAX_AUDIO, TOOL, UNIT, JDSession, parse_call
+from server import create_app, open_browser, save_note
+from voice import MAX_AUDIO, STOP_TOOL, TOOL, UNIT, BrowserSession, config, parse_call, recognize
+
+
+def call(key, text):
+    return {
+        "type": "response.output_item.done",
+        "item": {
+            "name": TOOL["name"],
+            "type": "function_call",
+            "status": "completed",
+            "call_id": key,
+            "arguments": json.dumps({"spoken": text, "text": text}),
+        },
+    }
+
+
+PROCESSED = {"type": "input_audio_buffer.processed"}
 
 
 class TestDemo(AioHTTPTestCase):
     async def get_application(self):
         return create_app()
+
+    def test_browser_launcher_only_opens_the_loopback_assistant(self):
+        with patch("server.webbrowser.open_new_tab", return_value=True) as launch:
+            open_browser(8787)
+            launch.assert_called_once_with("http://127.0.0.1:8787/")
+        for failure in (False, OSError("no desktop")):
+            with patch("server.webbrowser.open_new_tab", side_effect=[failure]), self.assertLogs("jd_voice") as logs:
+                open_browser(7867)
+                self.assertIn("http://127.0.0.1:7867/", logs.output[-1])
 
     async def test_origin_and_audio(self):
         headers = {"Origin": str(self.client.make_url("/").origin())}
@@ -38,27 +65,23 @@ class TestDemo(AioHTTPTestCase):
     async def test_package(self):
         async with self.client.get("/jd-voice-bridge.zip") as response:
             with ZipFile(BytesIO(await response.read())) as archive:
-                self.assertEqual(set(archive.namelist()), {"manifest.json", "search.js", "scroll.js"})
+                self.assertEqual(
+                    set(archive.namelist()),
+                    {"manifest.json", "controller.js", "router.js", "content.js", "outline.js", "search.js"},
+                )
                 manifest = json.loads(archive.read("manifest.json"))
-                self.assertFalse(manifest.get("permissions"))
+                self.assertEqual(manifest["permissions"], ["storage", "activeTab", "scripting"])
                 self.assertFalse(manifest.get("host_permissions"))
-                search, scroll = manifest["content_scripts"]
-                self.assertEqual(scroll["js"], ["scroll.js"])
-                self.assertEqual(
-                    set(scroll["matches"]),
-                    {
-                        "https://www.jd.com/",
-                        "https://global.jd.com/",
-                        "https://search.jd.com/Search*",
-                        "https://search.jd.com/search*",
-                        "https://item.jd.com/*.html*",
-                    },
-                )
-                self.assertEqual(manifest["version"], "2.0.0")
-                self.assertEqual(
-                    set(search["matches"]),
-                    {"https://search.jd.com/Search*", "https://search.jd.com/search*", "https://item.jd.com/*.html*"},
-                )
+                controller, products, browser = manifest["content_scripts"]
+                self.assertEqual(controller["matches"], ["http://127.0.0.1/*", "http://localhost/*"])
+                self.assertEqual(manifest["background"]["service_worker"], "router.js")
+                self.assertEqual(manifest["version"], "3.0.0")
+                self.assertTrue(all(".jd.com/" in url for url in products["matches"]))
+                for url in browser["matches"]:
+                    self.assertTrue(url.startswith("https://"))
+                    self.assertNotIn("*", url.split("/")[2])
+                self.assertIn("https://search.bilibili.com/all*", browser["matches"])
+                self.assertIn("https://www.zhihu.com/search?*", browser["matches"])
 
     def test_model_output(self):
         args = {"spoken": "打开第二个", "text": "打开第二件"}
@@ -75,75 +98,121 @@ class TestDemo(AioHTTPTestCase):
         ]:
             self.assertIsNone(parse_call(dict(item, arguments=value)))
 
-    async def test_persistent_stream_requires_the_browser_result(self):
+    def test_stop_tool_requires_an_explicit_stop(self):
+        item = {"name": STOP_TOOL["name"], "arguments": json.dumps({"spoken": "请停止任务。"})}
+        self.assertEqual(parse_call(item), ("请停止任务。", "停止任务"))
+        for text in ("不要停止任务", "打开京东", "停止任务后下单"):
+            self.assertIsNone(parse_call(dict(item, arguments=json.dumps({"spoken": text}))))
+
+    async def test_live_commands_and_audio_do_not_wait_for_browser_results(self):
         origin = str(self.client.make_url("/").origin())
         with self.assertRaises(WSServerHandshakeError) as bad:
             await self.client.ws_connect("/api/session", origin="https://other.example")
         self.assertEqual(bad.exception.status, 403)
-        session = AsyncMock()
-        session.finish.return_value = {"spoken": "搜索相机", "text": "搜索相机"}
+        self.assertIsNone(config()["turn_detection"])
+        self.assertTrue(config()["extra_body"]["auto_response"])
+        inputs, events = asyncio.Queue(), asyncio.Queue()
+        upstream = AsyncMock()
+        upstream.receive_json.side_effect = events.get
+        upstream.send_json.side_effect = inputs.put
 
         @asynccontextmanager
         async def connect(client, port):
-            yield session
+            yield BrowserSession(upstream)
 
-        with patch("server.open_session", new=connect):
-            async with self.client.ws_connect("/api/session", origin=origin) as socket:
-                self.assertEqual(await socket.receive_json(), {"type": "ready"})
-                for i in (1, 2):
-                    await socket.send_bytes(bytes(3200))
-                    await socket.send_json({"type": "end"})
+        async with asyncio.timeout(5):
+            with patch("server.open_session", new=connect):
+                async with self.client.ws_connect("/api/session", origin=origin) as socket:
+                    self.assertEqual(await socket.receive_json(), {"type": "ready"})
+                    for _ in range(10):
+                        await socket.send_bytes(bytes(3200))
+                    first = await inputs.get()
+                    self.assertEqual(pybase64.b64decode(first["audio"]), bytes(UNIT))
+                    self.assertEqual(first["audio_end_ms"], 1000)
+                    # A complete call can arrive before the unit receipt. No client end marker.
+                    await events.put(call("first", "搜索手机，打开第二件"))
                     command = await socket.receive_json()
-                    self.assertEqual(command["turn"], i)
-                    self.assertEqual(session.settle.await_count, i - 1)
-                    await socket.send_json({"type": "result", "turn": i, "result": {"ok": True, "count": 8}})
-                # A replayed receipt must not settle a subsequent tool call.
-                await socket.send_json({"type": "result", "turn": 1, "result": {"ok": True}})
-                await socket.receive()
-                self.assertTrue(socket.closed)
-                self.assertEqual(session.settle.await_count, 2)
-                session.settle.assert_awaited_with({"ok": True, "count": 8})
+                    self.assertEqual(command["turn"], 1)
+                    self.assertEqual(command["spoken"], "搜索手机，打开第二件")
+                    await socket.send_bytes(b"ab" * (UNIT // 2))
+                    second = await inputs.get()
+                    self.assertEqual(second["audio_end_ms"], 2000)
+                    self.assertEqual(pybase64.b64decode(second["audio"]), b"ab" * (UNIT // 2))
+                    await events.put(PROCESSED)
+                    await events.put(call("first", "搜索手机，打开第二件"))
+                    await events.put(call("irrelevant", "忽略"))
+                    self.assertEqual((await inputs.get())["item"]["call_id"], "irrelevant")
+                    stop = call("second", "停止任务")
+                    stop["item"].update(name=STOP_TOOL["name"], arguments=json.dumps({"spoken": "停止任务"}))
+                    await events.put(stop)
+                    await events.put(PROCESSED)
+                    self.assertEqual((await socket.receive_json())["text"], "停止任务")
+                    for turn, key in [(2, "second"), (1, "first")]:
+                        result = {"ok": turn == 2}
+                        await socket.send_json({"type": "result", "turn": turn, "result": result})
+                        item = (await inputs.get())["item"]
+                        self.assertEqual(item["call_id"], key)
+                        self.assertEqual(json.loads(item["output"]), result)
+                    await socket.send_bytes(bytes(UNIT))
+                    self.assertEqual((await inputs.get())["audio_end_ms"], 3000)
+                    await socket.send_json({"type": "result", "turn": 1, "result": {"ok": True}})
+                    await socket.receive()
+                    self.assertTrue(socket.closed)
+                    self.assertTrue(inputs.empty())
 
-    async def test_tool_output_is_correlated_and_consumed_before_more_speech(self):
+    async def test_continuous_input_has_no_utterance_limit_or_synthetic_silence(self):
         upstream = AsyncMock()
-        processed = {"type": "input_audio_buffer.processed"}
-
-        def call(key, text):
-            return {
-                "type": "response.output_item.done",
-                "item": {
-                    "name": TOOL["name"],
-                    "type": "function_call",
-                    "call_id": key,
-                    "arguments": json.dumps({"spoken": text, "text": text}),
-                },
-            }
-
-        upstream.receive_json.side_effect = [
-            call("early", "打开第一件"),
-            processed,
-            *([processed] * 8),
-            call("final", "搜索手机，打开第二件"),
-            processed,
-            processed,
-            call("silence", "打开第三件"),
-            processed,
-        ]
-        session = JDSession(upstream)
-        await session.append(bytes(10 * UNIT))
-        self.assertEqual(session.units, 10)
-        result = await session.finish()
-        self.assertEqual(result["spoken"], "搜索手机，打开第二件")
-        self.assertEqual(session.pending, ["final"])
-        await session.settle({"ok": True, "steps": ["search_loaded", "detail_loaded"], "count": 1})
-        events = [c.args[0] for c in upstream.send_json.await_args_list]
-        receipts = [e["item"] for e in events if e["type"] == "conversation.item.create"]
-        self.assertEqual([r["call_id"] for r in receipts], ["early", "final", "silence"])
-        self.assertEqual([json.loads(r["output"])["ok"] for r in receipts], [False, True, False])
-        self.assertEqual(events[-2]["audio_end_ms"], 12000)
-        self.assertFalse(session.pending or session.calls)
+        upstream.receive_json.return_value = PROCESSED
+        session = BrowserSession(upstream)
+        for i in range(40):
+            await session.append(bytes(UNIT))
+            self.assertIsNone(await session.next_command())
+            self.assertEqual(upstream.send_json.await_count, i + 1)
+        self.assertEqual(session.units, 40)
         with self.assertRaises(ValueError):
-            await session.append(bytes(MAX_AUDIO + 2))
+            await session.append(b"x")
+        for _ in range(8):
+            await session.append(bytes(UNIT))
+        with self.assertRaises(RuntimeError):
+            await session.append(bytes(UNIT))
+
+    async def test_only_complete_new_calls_reach_the_browser(self):
+        upstream = AsyncMock()
+        bad = call("bad", "打开京东")
+        bad["item"]["arguments"] = "invalid"
+        partial = call("partial", "打开京东")
+        partial["item"]["status"] = "incomplete"
+        upstream.receive_json.side_effect = [
+            {"type": "response.function_call_arguments.delta", "delta": "打开"},
+            partial,
+            bad,
+            call("one", "向下滑"),
+            call("one", "向下滑"),
+            call("two", "向下滑"),
+            PROCESSED,
+        ]
+        session = BrowserSession(upstream)
+        await session.append(bytes(UNIT))
+        for key in ["one", "two"]:
+            call_id, args = await session.next_command()
+            self.assertEqual(call_id, key)
+            self.assertEqual(args["text"], "向下滑")
+        self.assertIsNone(await session.next_command())
+        replies = [a.args[0]["item"] for a in upstream.send_json.await_args_list[1:]]
+        self.assertEqual([item["call_id"] for item in replies], ["bad"])
+        self.assertTrue(all(not json.loads(item["output"])["ok"] for item in replies))
+
+    async def test_finite_http_upload_still_recognizes_a_partial_audio_unit(self):
+        upstream = AsyncMock()
+        upstream.receive_json.side_effect = [PROCESSED, call("clip", "向下滑"), PROCESSED]
+
+        @asynccontextmanager
+        async def connect(client, port):
+            yield BrowserSession(upstream)
+
+        with patch("voice.open_session", new=connect):
+            self.assertEqual((await recognize(None, 0, bytes(3200)))["text"], "向下滑")
+        self.assertEqual(upstream.send_json.await_count, 3)
 
     async def test_notes_are_opt_in_and_plain_text_only(self):
         text = "京东选购清单 · 手机\n<example> & test"

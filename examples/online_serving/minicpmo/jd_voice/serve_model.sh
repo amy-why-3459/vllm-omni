@@ -11,7 +11,7 @@ export MODEL_PORT="${MODEL_PORT:-18757}"
 export JD_PROFILE="${JD_PROFILE:-$here/../fruit_slice/thinker.yaml}"
 # Keep the serving process inside its single-GPU reservation.
 # shellcheck disable=SC2016
-exec gpu run --gpus 1 --note "MiniCPM-o 5.5 JD voice demo 7867" "$@" -- bash -lc '
+exec gpu run --gpus 1 --note "MiniCPM-o 5.5 realtime voice browser" "$@" -- bash -lc '
     cvd="${CUDA_VISIBLE_DEVICES:?}"
     source "$JD_ENV" || exit 1
     export CUDA_VISIBLE_DEVICES="$cvd"
