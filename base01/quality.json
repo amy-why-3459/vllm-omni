@@ -1,0 +1,13 @@
+{
+  "valid_audio": 504,
+  "n_wer": 504,
+  "n_sim": 504,
+  "words": 5442,
+  "sub": 60,
+  "ins": 6,
+  "delete": 6,
+  "mean_wer": 0.018182764558814977,
+  "corpus_wer": 0.013230429988974642,
+  "exact_count": 444,
+  "mean_sim": 0.4415253823297837
+}

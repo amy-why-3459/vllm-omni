@@ -1,0 +1,18 @@
+[minicpmo] static-shape decode capture: graph_size=128 rows=8 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=112 rows=7 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=96 rows=6 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=80 rows=5 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=64 rows=4 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=48 rows=3 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=32 rows=2 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=16 rows=1 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[talker-fused-decode] captured 16 frames, context capacity=128
+[talker-fused-decode] shadow codes=16 match=True stop_match=True guard=False kv_max_abs=0
+[talker-fused-decode] first half early exit
+[talker-fused-decode] numeric fallback
+[talker-fused-decode] captured 16 frames, context capacity=256
+[talker-fused-decode] shadow codes=16 match=True stop_match=True guard=False kv_max_abs=0
+[talker-fused-decode] captured 16 frames, context capacity=512
+[talker-fused-decode] shadow codes=16 match=True stop_match=True guard=False kv_max_abs=0
+[talker-fused-decode] numeric fallback
+[talker-fused-decode] numeric fallback

@@ -1,0 +1,61 @@
+[minicpmo] static-shape decode capture: graph_size=128 rows=8 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=112 rows=7 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=96 rows=6 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=80 rows=5 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=64 rows=4 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=48 rows=3 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=32 rows=2 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[minicpmo] static-shape decode capture: graph_size=16 rows=1 q_len=16 kv_capacity=4096 heads=12 attention=FIA mask=torch.bool
+[talker-fused-decode] captured 16 frames, context capacity=128
+[talker-fused-decode] shadow codes=16 match=True stop_match=True guard=False kv_max_abs=0
+[talker-fused-decode] first half early exit
+[talker-fused-batch] captured rows=8 frames=16 capacity=512
+[talker-compact-decode] shadow exact all frames rows=8 capacity=128
+[talker-fused-batch] qualification rows=8 codec=True stops=True kv=True
+[talker-fused-batch] qualified_rows=[8] worker_peak_allocated_bytes=5461438464 worker_peak_reserved_bytes=5653921792
+[talker-fused-batch] active replay rows=8 frames=16
+[talker-fused-batch] captured rows=6 frames=16 capacity=512
+[talker-compact-decode] shadow exact all frames rows=6 capacity=128
+[talker-fused-batch] qualification rows=6 codec=True stops=True kv=True
+[talker-fused-batch] qualified_rows=[6, 8] worker_peak_allocated_bytes=5525416960 worker_peak_reserved_bytes=5754585088
+[talker-fused-batch] active replay rows=6 frames=16
+[talker-fused-batch] captured rows=5 frames=16 capacity=512
+[talker-compact-decode] shadow exact all frames rows=5 capacity=256
+[talker-fused-batch] qualification rows=5 codec=True stops=True kv=True
+[talker-fused-batch] qualified_rows=[5, 6, 8] worker_peak_allocated_bytes=5592220672 worker_peak_reserved_bytes=5796528128
+[talker-fused-batch] captured rows=7 frames=16 capacity=512
+[talker-compact-decode] shadow exact all frames rows=7 capacity=256
+[talker-fused-batch] qualification rows=7 codec=True stops=True kv=True
+[talker-fused-batch] qualified_rows=[5, 6, 7, 8] worker_peak_allocated_bytes=5664888832 worker_peak_reserved_bytes=5886705664
+[talker-fused-batch] active replay rows=5 frames=16
+[talker-fused-batch] active replay rows=7 frames=16
+[talker-fused-batch] captured rows=3 frames=16 capacity=512
+[talker-compact-decode] shadow exact all frames rows=3 capacity=256
+[talker-fused-batch] qualification rows=3 codec=True stops=True kv=True
+[talker-fused-batch] qualified_rows=[3, 5, 6, 7, 8] worker_peak_allocated_bytes=5722895360 worker_peak_reserved_bytes=5945425920
+[talker-fused-batch] numeric fallback rows=6
+[talker-compact-decode] active replay rows=6 capacity=128
+[talker-fused-batch] active replay rows=3 frames=16
+[talker-fused-batch] numeric fallback rows=8
+[talker-compact-decode] shadow exact all frames rows=8 capacity=256
+[talker-fused-batch] captured rows=4 frames=16 capacity=512
+[talker-compact-decode] shadow exact all frames rows=4 capacity=256
+[talker-fused-batch] qualification rows=4 codec=True stops=True kv=True
+[talker-fused-batch] qualified_rows=[3, 4, 5, 6, 7, 8] worker_peak_allocated_bytes=5827464704 worker_peak_reserved_bytes=6050283520
+[talker-fused-batch] captured rows=2 frames=16 capacity=512
+[talker-compact-decode] shadow exact all frames rows=2 capacity=256
+[talker-fused-batch] qualification rows=2 codec=True stops=True kv=True
+[talker-fused-batch] qualified_rows=[2, 3, 4, 5, 6, 7, 8] worker_peak_allocated_bytes=5891222528 worker_peak_reserved_bytes=6113198080
+[talker-fused-batch] active replay rows=2 frames=16
+[talker-fused-decode] captured 16 frames, context capacity=256
+[talker-fused-decode] shadow codes=16 match=True stop_match=True guard=False kv_max_abs=0
+[talker-fused-decode] numeric fallback
+[talker-compact-decode] active replay rows=8 capacity=128
+[talker-fused-batch] active replay rows=4 frames=16
+[talker-compact-decode] active replay rows=8 capacity=256
+[talker-fused-decode] numeric fallback
+[talker-fused-batch] numeric fallback rows=7
+[talker-compact-decode] shadow exact all frames rows=7 capacity=128
+[talker-fused-decode] numeric fallback
+[talker-fused-batch] numeric fallback rows=5
+[talker-compact-decode] shadow exact all frames rows=5 capacity=128

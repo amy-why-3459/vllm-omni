@@ -1,0 +1,11 @@
+--- client.py	2026-12-28 16:56:31
++++ client.py	2026-12-28 17:07:31
+@@ -31,6 +31,8 @@
+     lines=(root/'meta.lst').read_text().splitlines()
+     rows=[x.strip().split('|',3) for x in lines if x.strip()][args.offset:args.offset+args.count]
+     assert len(rows)==args.count and len(set(r[0] for r in rows))==len(rows)
++    if args.offset == 0:
++        rows[0][3] = "On Saturday morning we packed a small lunch and walked to the old railway bridge. The river had risen after a week of rain, and a pair of ducks followed the current downstream. At the far end of the path we stopped to check the map. We could either turn back before noon or follow the quiet road past the orchard. We chose the longer route and reached the village just as the bakery opened for the afternoon."
+     url='http://127.0.0.1:'+str(args.port)
+     active=peak=0; done=[]; q=asyncio.Queue()
+     for i,row in enumerate(rows):q.put_nowait((i,row))

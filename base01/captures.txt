@@ -1,0 +1,63 @@
+[talker-compact-decode] shadow capture failed rows=8
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=8 capacity=128 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=8
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=8 capacity=512 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=6
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=6 capacity=128 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=4
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=4 capacity=256 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=3
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=3 capacity=256 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=3
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=3 capacity=512 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=5
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=5 capacity=128 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=5
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=5 capacity=512 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=5
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=5 capacity=256 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=2
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=2 capacity=256 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=7
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=7 capacity=128 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=6
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=6 capacity=512 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=2
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=2 capacity=512 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=4
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=4 capacity=128 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=8
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=8 capacity=256 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=4
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=4 capacity=512 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=6
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=6 capacity=256 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=7
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=7 capacity=256 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=7
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=7 capacity=512 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=3
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=3 capacity=128 frame=0 hidden=False kv=False
+[talker-compact-decode] shadow capture failed rows=2
+Invalid_Argument(EZ0037): Parameter pseShift of FusedInferAttentionScore is invalid. Reason: pseShift must be empty when layout is TND.
+[talker-compact-decode] shadow mismatch rows=2 capacity=128 frame=0 hidden=False kv=False

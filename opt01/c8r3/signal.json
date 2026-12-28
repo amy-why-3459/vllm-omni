@@ -1,0 +1,15 @@
+{
+  "requests": 64,
+  "audio_files": 64,
+  "unique_waveforms": 64,
+  "silent_idx": [],
+  "sample_rates": [
+    24000
+  ],
+  "channels": [
+    1
+  ],
+  "min_rms": 0.010623594745993614,
+  "median_rms": 0.0766465850174427,
+  "max_clip_fraction": 8.478682170542636e-05
+}

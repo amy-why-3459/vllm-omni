@@ -1,0 +1,7 @@
+total=0.49s preprocess=0.00s engine=0.49s stages=[0:0.09s,1:0.37s,2:0.49s] transfers=[0->1=0.00ms,1->2=0.00ms]
+total=0.43s preprocess=0.00s engine=0.43s stages=[0:0.08s,1:0.32s,2:0.43s] transfers=[0->1=0.00ms,1->2=0.00ms]
+total=0.55s preprocess=0.00s engine=0.55s stages=[0:0.10s,1:0.42s,2:0.55s] transfers=[0->1=0.00ms,1->2=0.00ms]
+total=0.54s preprocess=0.00s engine=0.54s stages=[0:0.10s,1:0.41s,2:0.54s] transfers=[0->1=0.00ms,1->2=0.00ms]
+total=2.90s preprocess=0.00s engine=2.90s stages=[0:0.23s,1:2.64s,2:2.90s] transfers=[0->1=0.00ms,1->2=0.00ms]
+total=2.93s preprocess=0.00s engine=2.93s stages=[0:0.21s,1:2.69s] transfers=[0->1=0.00ms]
+total=2.98s preprocess=0.00s engine=2.98s stages=[0:0.22s,1:2.73s,2:2.98s] transfers=[0->1=0.00ms,1->2=0.00ms]
