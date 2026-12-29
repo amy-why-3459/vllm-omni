@@ -115,7 +115,7 @@ try {
       body: '<body style="height:5000px">' + body + '</body>',
     })
   })
-  await page.goto('http://127.0.0.1:7867/')
+  await page.goto('http://127.0.0.1:7867/?mode=browser')
   // The web entry must never use the example catalog to resolve a spoken ordinal.
   assert.equal(await page.locator('.item').count(), 0)
   assert.equal(await page.locator('#sync').isVisible(), false)

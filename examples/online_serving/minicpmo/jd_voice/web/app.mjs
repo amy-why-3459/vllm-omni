@@ -37,7 +37,7 @@ if (webMode) {
   $('engine').value = 'jd'
   $('brandName').textContent = '京东语音导购'
   document.title = '京东语音导购 · MiniCPM-o 5.5'
-  $('modeLink').href = './'
+  $('modeLink').href = './?mode=browser'
   $('modeLink').textContent = '返回浏览器'
 }
 const catalog = webMode ? [] : (await (await fetch('./products.json')).json()).map(cleanItem).filter(Boolean)

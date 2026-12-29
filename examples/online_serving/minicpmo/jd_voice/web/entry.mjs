@@ -19,7 +19,7 @@ if (location.search === '?mode=connect') {
   $('dock').hidden = $('modeLink').hidden = $('install').hidden = true
   $('openBrowser').remove()
   const back = document.createElement('a')
-  back.href = './'
+  back.href = './?mode=browser'
   back.textContent = '返回助手'
   back.onclick = (event) => {
     if (window.opener && !window.opener.closed) {

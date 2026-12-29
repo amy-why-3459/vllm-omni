@@ -37,11 +37,41 @@ STOP_TOOL = {
 }
 
 
-def config():
+SHOP_TOOL = {
+    "type": "function",
+    "name": "shopping_turn",
+    "description": "记录一轮选购对话。即使用户只回答预算、用途或偏好也要调用。",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "spoken": {"type": "string", "description": "逐字记录本轮中文原话，含数字、否定词和商品序号。"},
+            "product": {"type": "string", "description": "本轮明确要找的商品原词，如羽绒服。补充需求或比较时留空。"},
+            "question": {
+                "type": "string",
+                "description": "根据尚缺的需求，问一个有助于选款的简短中文问题。无需追问时留空。",
+            },
+        },
+        "required": ["spoken", "product", "question"],
+    },
+}
+
+SHOP_PROMPT = (
+    "你是京东选购顾问，持续听用户说话。只用工具，不能直接回答。每听完一句购物需求、回答或比较要求，"
+    "立即调用一次 shopping_turn。spoken 必须是本轮原话。不要把前文加入原话。"
+    "product 仅从本轮原话里提取新商品品类，不能自己添加品牌。结合上轮结果，question 只问一个缺失的关键条件，"
+    "优先询问用途、使用人群或购买偏好，用一句话给具体选项。不要重复已知信息，不要编商品、参数或价格。"
+    "用户说帮我对比、推荐或直接找时 question 留空。用户只说男款、通勤、预算不限等也是新一轮。"
+    "只在明确说停止任务时调用 stop_task。禁止登录、交易、付款。静音、背景声、工具结果不触发新任务。"
+)
+
+
+def config(*, shopping=False):
     return {
         "model": MODEL,
         "modalities": ["text"],
-        "instructions": (
+        "instructions": SHOP_PROMPT
+        if shopping
+        else (
             "你是浏览器语音助手。持续聆听，不要回答。只在用户给出完整的新指令时调用一次 browser_navigate，"
             "先在 spoken 逐字记录用户原话，然后填写 text。多步指令合并在一次调用中，不要提前执行。"
             "网页执行期间继续接收新口令，无需等上一个工具返回。静音、背景声、工具结果不能触发新任务。"
@@ -62,7 +92,7 @@ def config():
         "audio": {"input": {"sample_rate_hz": 16000}},
         "turn_detection": None,
         "temperature": 0,
-        "tools": [TOOL, STOP_TOOL],
+        "tools": [SHOP_TOOL if shopping else TOOL, STOP_TOOL],
         "extra_body": {
             "clock": "input",
             "auto_response": True,
@@ -97,8 +127,32 @@ def parse_call(item):
     return spoken, args["text"].strip()
 
 
+def shopping_call(item):
+    if item.get("name") != SHOP_TOOL["name"]:
+        return None
+    try:
+        data = json.loads(item["arguments"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or not data.keys() <= {"spoken", "product", "question"}:
+        return None
+    if not all(isinstance(v, str) and len(v) <= 256 for v in data.values()):
+        return None
+    spoken = data.get("spoken", "").strip()
+    if not spoken or spoken == "忽略":
+        return None
+    product = data.get("product", "").strip()
+    return {
+        "spoken": spoken,
+        "text": spoken,
+        "product": product if product in spoken and len(product) <= 36 else "",
+        "question": data.get("question", "").strip()[:72],
+    }
+
+
 class BrowserSession:
-    def __init__(self, ws):
+    def __init__(self, ws, *, shopping=False):
+        self.shopping = shopping
         self.ws = ws
         self.units = self.processed = 0
         self.buffer = bytearray()
@@ -127,6 +181,12 @@ class BrowserSession:
             if not isinstance(call_id, str) or not call_id or call_id in self.seen:
                 continue
             self.seen.add(call_id)
+            if self.shopping and item.get("name") != STOP_TOOL["name"]:
+                turn = shopping_call(item)
+                if turn is not None:
+                    return call_id, turn
+                await self.output(call_id, {"ok": False, "error": "invalid_call"})
+                continue
             cmd = parse_call(item)
             if cmd is None:
                 await self.output(call_id, {"ok": False, "error": "invalid_call"})
@@ -171,12 +231,12 @@ class BrowserSession:
 
 
 @asynccontextmanager
-async def open_session(client: ClientSession, port: int):
+async def open_session(client: ClientSession, port: int, *, shopping=False):
     params = {"model": MODEL, "duplex": "1", "autostart": "0"}
     async with client.ws_connect(f"ws://127.0.0.1:{port}/v1/realtime", params=params) as ws:
-        session = BrowserSession(ws)
+        session = BrowserSession(ws, shopping=shopping)
         try:
-            await ws.send_json({"type": "session.update", "session": config()})
+            await ws.send_json({"type": "session.update", "session": config(shopping=shopping)})
             async with asyncio.timeout(20):
                 while (await session.receive())["type"] != "session.updated":
                     pass

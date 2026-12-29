@@ -10,6 +10,7 @@ import { plan, typedPlan, voicePlan, selectRows, report, findResult } from './we
 import { readRows, waitFor } from './web/browser.mjs'
 
 import { pageIdentity, readLinks } from './web/sites.mjs'
+import { initial, intent, ask, shortlistFor, explain, speechText } from './web/shopping.mjs'
 
 const items = JSON.parse(readFileSync(new URL('./web/products.json', import.meta.url))).map(cleanItem)
 const select = (text, rows = items) => resolveCommand(fromText(text), rows)
@@ -437,4 +438,90 @@ test('spoken short commands and expanded model phrases authorize the same operat
   ])
     assert.equal(voicePlan({ spoken, text }, 'bilibili')[0].action, action)
   assert.throws(() => voicePlan({ spoken: '向上滑', text: '向下滑动页面' }, 'bilibili'))
+})
+
+const jackets = [
+  '波司登男款通勤防风中长款羽绒服',
+  '甲男款黑色羽绒服',
+  '鸭鸭男女户外加厚保暖长款羽绒服',
+  '女款户外羽绒服',
+].map((title, i) => cleanItem({ title, sku: String(123450 + i) }))
+
+test('shopping asks for a product, then follows up on usage before recommending', () => {
+  assert.ok(intent(initial(), { spoken: '我想买点东西' }).needProduct)
+  const first = intent(initial(), { spoken: '我想买件羽绒服', question: '平时通勤穿还是户外穿？' })
+  assert.equal(ask(first, []), first.question)
+  first.state.asked++
+  const next = intent(first.state, { spoken: '我自己穿' })
+  assert.deepEqual(next.state.extra, [])
+  assert.ok(ask(next, jackets))
+  const commute = intent(first.state, { spoken: '男款，平时上班通勤穿' })
+  assert.equal(ask(commute, jackets), '')
+  const shown = shortlistFor(commute.state, [...jackets, ...jackets])
+  assert.deepEqual(
+    shown.map((r) => r.sku),
+    ['123450', '123451', '123452'],
+  )
+  const compare = intent(commute.state, { spoken: '比较第一款和第三款' })
+  const result = explain(compare, shown)
+  assert.deepEqual(result.indexes, [1, 3])
+  for (const spoken of ['对比1号和3号', '第一件跟第三件', '比较1和3']) {
+    assert.deepEqual(explain(intent(commute.state, { spoken }), shown).indexes, [1, 3])
+  }
+  assert.equal(explain(intent(commute.state, { spoken: '比较1号和4号' }), shown).error, 'invalid_selection')
+  assert.deepEqual(intent(commute.state, { spoken: '通勤穿' }).state.extra, [])
+  assert.match(result.say, /第一款是波司登.*第三款是鸭鸭.*没有标价.*推荐第一款/)
+  assert.equal(explain(intent(commute.state, { spoken: '比较第二款和第四款' }), shown).error, 'invalid_selection')
+  const cold = intent(commute.state, { spoken: '我更想要户外保暖的' })
+  assert.deepEqual(cold.state.wants, ['男款', '户外', '保暖'])
+  assert.equal(shortlistFor(cold.state, jackets)[0].sku, '123452')
+  assert.deepEqual(commute.state.wants, ['男款', '通勤'])
+  assert.equal(intent(cold.state, { spoken: '比较喜欢通勤款' }).compare, false)
+})
+
+test('shopping switches categories, preserves budget boundaries and avoids unsupported price claims', () => {
+  const rows = ['无线降噪耳机', '蓝牙降噪耳机', '入耳式耳机', '耳机'].map((title, i) =>
+    cleanItem({ sku: String(987650 + i), title, price: [469.5, 500, 800, null][i] }),
+  )
+  const first = intent(initial(), { spoken: '想买个耳机，五百元以内，降噪' })
+  const shown = shortlistFor(first.state, rows)
+  assert.deepEqual(
+    shown.map((r) => r.price),
+    [469.5, 500],
+  )
+  assert.match(explain(intent(first.state, { spoken: '对比前两款' }), shown).say, /相差30.5元/)
+  const strict = intent(first.state, { spoken: '低于五百' })
+  assert.deepEqual(
+    shortlistFor(strict.state, rows).map((r) => r.price),
+    [469.5],
+  )
+  const bare = intent(first.state, { spoken: '八百' })
+  assert.equal(bare.state.budget, 800)
+  assert.deepEqual(bare.state.extra, [])
+  const exclude = intent(first.state, { spoken: '不要无线' })
+  assert.deepEqual(
+    shortlistFor(exclude.state, rows).map((r) => r.price),
+    [500],
+  )
+  const unknown = shortlistFor(first.state, rows.slice(3))
+  assert.equal(unknown[0].verified, false)
+  assert.match(explain(first, unknown).say, /不能确认是否在预算内/)
+  const change = intent(first.state, { spoken: '换成电饭煲', product: '电饭煲' })
+  assert.deepEqual(change.state, { ...initial(), product: '电饭煲' })
+  assert.ok(intent(change.state, { spoken: '重新选' }).reset)
+})
+
+test('shopping keeps generated questions and search hints within the user request', () => {
+  const first = intent(initial(), {
+    spoken: '我想买一台电饭煲',
+    product: '充电宝',
+    question: '请告诉我你的电话和地址？',
+  })
+  assert.equal(first.state.product, '电饭煲')
+  assert.doesNotMatch(ask(first, []), /电话|地址/)
+  assert.equal(ask(intent(first.state, { spoken: '直接推荐' }), []), '')
+  for (const spoken of ['现在下单', '帮我买第二个', '不要搜索手机', '不想买耳机', '打开https://example.org'])
+    assert.throws(() => intent(first.state, { spoken }))
+  assert.equal(speechText('第1款 1090元，差30.50元。'), '第一款 一千零九十元，差三十点五零元。')
+  assert.equal(speechText('10款、0.01、10000'), '十款、零点零一、一零零零零')
 })

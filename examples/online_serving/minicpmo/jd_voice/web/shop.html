@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>京东选购助手 · MiniCPM-o 5.5</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./shop.css" />
+    <script type="module" src="./shop.mjs"></script>
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="bag" viewBox="0 0 24 24">
+        <path d="M4 8h16l1 13H3L4 8Z" />
+        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      </symbol>
+      <symbol id="mic" viewBox="0 0 24 24">
+        <rect x="9" y="2" width="6" height="13" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8" />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></symbol>
+      <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Zm13-1q4 4 0 8m3-11q7 7 0 14" /></symbol>
+    </svg>
+    <header>
+      <div class="wrap">
+        <span class="logo"
+          ><svg><use href="#bag" /></svg
+        ></span>
+        <h1>京东选购助手</h1>
+        <small>MiniCPM-o 5.5</small>
+        <nav><a href="./?mode=browser">语音浏览器</a><a href="./?mode=guide">原版选款</a></nav>
+        <span id="health">连接中</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="conversation">
+        <div class="bar">
+          <h2>和我聊聊</h2>
+          <button id="reset">重新选购</button>
+        </div>
+        <div id="chat" role="log" aria-live="polite"></div>
+        <div class="compose">
+          <div id="choices"></div>
+          <form id="form">
+            <input
+              id="message"
+              placeholder="想买什么？说说你的需求"
+              maxlength="160"
+              autocomplete="off"
+              aria-label="选购需求"
+              required
+            /><button aria-label="发送">
+              <svg><use href="#arrow" /></svg>
+            </button>
+          </form>
+          <div class="buttons">
+            <button id="listen" disabled>
+              <svg><use href="#mic" /></svg><b>开启语音</b><span id="meter"><i></i><i></i><i></i><i></i><i></i></span>
+            </button>
+            <button id="read" aria-pressed="true">
+              <svg><use href="#sound" /></svg><span>朗读开</span>
+            </button>
+            <button id="stop" hidden>停止任务</button>
+          </div>
+          <p id="status" role="status"></p>
+        </div>
+      </section>
+      <section class="selection">
+        <div class="bar">
+          <div>
+            <div class="kicker" id="kicker">我的选购清单</div>
+            <h2 id="title">今天想买点什么？</h2>
+          </div>
+          <select id="source" aria-label="商品来源">
+            <option value="auto">自动找款</option>
+            <option value="search">京东搜索</option>
+            <option value="example">榜单示例</option>
+          </select>
+        </div>
+        <div id="needs"></div>
+        <div id="results"></div>
+        <div id="actions"></div>
+        <div class="bottom">
+          <p id="origin"></p>
+          <a href="/voice-browser.zip" id="extension">下载浏览器扩展</a>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <span>只查找和比较商品，登录、下单与付款由你操作。</span><span>开启语音后持续收音，建议佩戴耳机。</span>
+    </footer>
+  </body>
+</html>

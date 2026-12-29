@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
 export class Microphone {
-  constructor(onSpeech, onState, onStop, onCancel) {
+  constructor(onSpeech, onState, onStop, onCancel, { shopping = false } = {}) {
+    this.shopping = shopping
     this.onSpeech = onSpeech
     this.onState = onState
     this.onStop = onStop
@@ -27,6 +28,7 @@ export class Microphone {
     stream.getAudioTracks()[0].onended = this.onStop
     const node = (this.node = new AudioWorkletNode(ctx, 'mono-pcm'))
     const url = new URL('/api/session', location.href)
+    if (this.shopping) url.searchParams.set('mode', 'shop')
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = (this.socket = new WebSocket(url))
     const fail = (message) => {

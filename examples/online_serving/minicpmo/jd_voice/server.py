@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
+from shopping import public_ranking, speech_handler
 from voice import MAX_AUDIO, MODEL, open_session, recognize
 
 ROOT = Path(__file__).resolve().parent
@@ -38,7 +39,7 @@ async def local_only(request, handler):
             "Referrer-Policy": "no-referrer",
             "Permissions-Policy": "camera=(), microphone=(self)",
             "Content-Security-Policy": (
-                "default-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
+                "default-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; "
                 "img-src 'self' https://*.360buyimg.com data:; object-src 'none'; base-uri 'none'"
             ),
         }
@@ -114,7 +115,7 @@ async def interact(socket, session):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def create_app(model_port=18757, *, apple_notes=False):
+def create_app(model_port=18757, *, apple_notes=False, speech=None):
     app = web.Application(middlewares=[local_only], client_max_size=MAX_AUDIO + 1)
     slots = asyncio.Semaphore(2)
 
@@ -126,7 +127,9 @@ def create_app(model_port=18757, *, apple_notes=False):
                     ready = reply.status == 200
         except (TimeoutError, ClientError):
             pass
-        return web.json_response({"ready": ready, "model": MODEL, "appleNotes": apple_notes})
+        return web.json_response(
+            {"ready": ready, "model": MODEL, "appleNotes": apple_notes, "shopSpeech": speech is not None}
+        )
 
     async def command(request):
         if request.content_type != "application/octet-stream":
@@ -150,7 +153,8 @@ def create_app(model_port=18757, *, apple_notes=False):
         async with slots:
             await socket.prepare(request)
             try:
-                async with ClientSession() as client, open_session(client, model_port) as session:
+                options = {"shopping": True} if request.query.get("mode") == "shop" else {}
+                async with ClientSession() as client, open_session(client, model_port, **options) as session:
                     await interact(socket, session)
             except (TimeoutError, ClientError, OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
                 LOG.warning("Browser session ended (%s)", type(exc).__name__)
@@ -180,8 +184,13 @@ def create_app(model_port=18757, *, apple_notes=False):
                 archive.write(ROOT / "extension" / name, name)
         return web.Response(body=buffer.getvalue(), content_type="application/zip")
 
-    async def index(_request):
-        return web.FileResponse(WEB / "index.html")
+    async def index(request):
+        mode = request.query.get("mode", "shop")
+        return web.FileResponse(WEB / ("shop.html" if mode == "shop" else "index.html"))
+
+    app.router.add_get("/api/ranking", public_ranking)
+    if speech is not None:
+        app.router.add_post("/api/speech", speech_handler(speech))
 
     app.router.add_get("/api/status", health)
     app.router.add_post("/api/voice", command)
@@ -208,6 +217,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=7867)
     parser.add_argument("--model-port", type=int, default=18757)
+    parser.add_argument("--voice-dir", type=Path, help="Optional local sherpa-onnx VITS voice directory")
     parser.add_argument("--open-browser", action="store_true", help="Open the assistant in this computer's browser")
     parser.add_argument("--apple-notes", action="store_true", help="Allow creating notes on this Mac")
     args = parser.parse_args()
@@ -222,6 +232,14 @@ if __name__ == "__main__":
         if args.open_browser:
             Thread(target=open_browser, args=(args.port,), daemon=True).start()
 
+    speech = None
+    if args.voice_dir:
+        from shopping import local_voice
+
+        speech = local_voice(args.voice_dir)
     web.run_app(
-        create_app(args.model_port, apple_notes=args.apple_notes), host="127.0.0.1", port=args.port, print=on_listening
+        create_app(args.model_port, apple_notes=args.apple_notes, speech=speech),
+        host="127.0.0.1",
+        port=args.port,
+        print=on_listening,
     )

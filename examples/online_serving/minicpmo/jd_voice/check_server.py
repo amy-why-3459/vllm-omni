@@ -14,7 +14,19 @@ import pybase64
 from aiohttp import WSServerHandshakeError
 from aiohttp.test_utils import AioHTTPTestCase, TestClient, TestServer
 from server import create_app, open_browser, save_note
-from voice import MAX_AUDIO, STOP_TOOL, TOOL, UNIT, BrowserSession, config, parse_call, recognize
+from shopping import Ranking
+from voice import (
+    MAX_AUDIO,
+    SHOP_TOOL,
+    STOP_TOOL,
+    TOOL,
+    UNIT,
+    BrowserSession,
+    config,
+    parse_call,
+    recognize,
+    shopping_call,
+)
 
 
 def call(key, text):
@@ -36,6 +48,67 @@ PROCESSED = {"type": "input_audio_buffer.processed"}
 class TestDemo(AioHTTPTestCase):
     async def get_application(self):
         return create_app()
+
+    async def test_shop_and_browser_pages(self):
+        for path, script in [
+            ("/", "shop.mjs"),
+            ("/?mode=shop", "shop.mjs"),
+            ("/?mode=browser", "entry.mjs"),
+            ("/?mode=guide", "entry.mjs"),
+        ]:
+            async with self.client.get(path) as response:
+                self.assertIn(script, await response.text())
+        self.assertEqual(config(shopping=True)["tools"], [SHOP_TOOL, STOP_TOOL])
+        self.assertEqual(config()["tools"], [TOOL, STOP_TOOL])
+
+    async def test_shop_session_ignores_navigation_and_unrequested_products(self):
+        args = {"spoken": "我想买个耳机", "product": "手机", "question": "主要用来做什么？"}
+        event = call("shop", "")
+        item = event["item"]
+        item.update(name=SHOP_TOOL["name"], arguments=json.dumps(args))
+        ws = AsyncMock()
+        ws.receive_json.side_effect = [call("browser", "打开京东"), event, event, PROCESSED]
+        session = BrowserSession(ws, shopping=True)
+        key, turn = await session.next_command()
+        self.assertEqual(key, "shop")
+        self.assertEqual(turn["product"], "")
+        self.assertEqual(turn["question"], args["question"])
+        self.assertIsNone(await session.next_command())
+        ws.send_json.assert_awaited_once()
+        for invalid in [dict(args, url="https://example.com"), dict(args, spoken=7), {"spoken": "忽略"}]:
+            self.assertIsNone(shopping_call(dict(item, arguments=json.dumps(invalid))))
+
+    def test_ranking_uses_jd_skus_only_and_never_invents_a_price(self):
+        parser = Ranking("public")
+        parser.feed(
+            '<a href="https://item.jd.com/123456.html"><img src="//img10.360buyimg.com/n7/s80x80_jfs/x"></a>'
+            '<a href="https://item.jd.com/123456.html" title="男款 羽绒服"></a>'
+            '<a href="https://evil.test/987654.html" title="羽绒服"></a>'
+            '<a href="https://item.jd.com/111111.html" title="耳机"></a>'
+            '<a href="https://item.jd.com/765432.html"><img src="//img1.evil.test/x"></a>'
+            '<a href="https://item.jd.com/765432.html" title="羽绒服"></a>'
+        )
+        parser.close()
+        self.assertEqual(set(parser.rows), {"123456", "765432"})
+        self.assertEqual(parser.rows["123456"]["image"], "https://img10.360buyimg.com/n1/jfs/x")
+        self.assertNotIn("price", parser.rows["123456"])
+        self.assertFalse(parser.rows["765432"]["image"])
+
+    async def test_speech_is_optional_same_origin_and_bounded(self):
+        async with self.client.post(
+            "/api/speech", data="你好", headers={"Origin": str(self.client.make_url("/").origin())}
+        ) as response:
+            self.assertIn(response.status, (404, 405))
+        async with TestClient(TestServer(create_app(speech=lambda text: text.encode()))) as client:
+            headers = {"Origin": str(client.make_url("/").origin())}
+            for text, status in [(" ", 400), ("问" * 231, 400), (b"no", 415), ("比较一下", 200)]:
+                async with client.post("/api/speech", data=text, headers=headers) as response:
+                    self.assertEqual(response.status, status)
+                    if status == 200:
+                        self.assertEqual(response.content_type, "audio/wav")
+                        self.assertEqual(await response.read(), text.encode())
+            async with client.post("/api/speech", data="测试", headers={"Origin": "https://example.com"}) as response:
+                self.assertEqual(response.status, 403)
 
     def test_browser_launcher_only_opens_the_loopback_assistant(self):
         with patch("server.webbrowser.open_new_tab", return_value=True) as launch:

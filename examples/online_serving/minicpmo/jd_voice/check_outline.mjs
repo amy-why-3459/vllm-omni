@@ -26,7 +26,7 @@ try {
   const controller = browser.pages()[0]
   const errors = []
   controller.on('pageerror', (e) => errors.push(e.message))
-  await controller.goto('http://127.0.0.1:7867/')
+  await controller.goto('http://127.0.0.1:7867/?mode=browser')
   await controller.waitForSelector('#attach', { timeout: 5000 })
   const page = await browser.newPage()
   await page.route('**/*', (route) =>
