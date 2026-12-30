@@ -2,64 +2,144 @@
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
 use crate::driver::{Driver, Machine, Step};
+use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyList};
 use std::sync::Arc;
-use vllm_omni::orchestration::Dispatcher;
+use vllm_omni::orchestration::{ready_prefix, Admission, Dispatcher, BATCH_LIMIT};
+
+#[pyclass]
+#[derive(Default)]
+pub struct BatchScheduler {
+    requests: usize,
+    admissions: usize,
+    chunks: usize,
+    deliveries: usize,
+}
+
+#[pymethods]
+impl BatchScheduler {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn counts(&self) -> (usize, usize, usize, usize) {
+        (self.requests, self.admissions, self.chunks, self.deliveries)
+    }
+
+    fn chunks(
+        &mut self,
+        outputs: &Bound<'_, PyList>,
+        start: usize,
+        states: &Bound<'_, PyDict>,
+        stage: usize,
+    ) -> PyResult<usize> {
+        let size = ready_prefix(start..outputs.len(), |idx| -> PyResult<bool> {
+            let output = outputs.get_item(idx)?;
+            let Some(state) =
+                states.get_item(output.getattr(intern!(output.py(), "request_id"))?)?
+            else {
+                return Ok(false);
+            };
+            let py = output.py();
+            Ok(!output
+                .getattr_opt(intern!(py, "error"))?
+                .is_some_and(|err| !err.is_none())
+                && !output.getattr(intern!(py, "finished"))?.is_truthy()?
+                && state.getattr(intern!(py, "trace"))?.is_none()
+                && !state.getattr(intern!(py, "session_owned"))?.is_truthy()?
+                && !state.getattr(intern!(py, "yield_stage_id"))?.eq(stage)?
+                && state
+                    .getattr(intern!(py, "pending_final_output"))?
+                    .is_none()
+                && !state
+                    .getattr(intern!(py, "streaming"))?
+                    .getattr(intern!(py, "enabled"))?
+                    .is_truthy()?)
+        })?;
+        self.chunks += size;
+        self.deliveries += usize::from(size != 0);
+        Ok(start + size)
+    }
+}
 
 struct Requests {
     engine: Py<PyAny>,
-    get: Py<PyAny>,
+    receive: Py<PyAny>,
     receiving: bool,
 }
 
 #[pyfunction]
 pub fn requests(py: Python<'_>, engine: Py<PyAny>) -> PyResult<Driver> {
-    let get = engine
-        .bind(py)
-        .getattr("request_async_queue")?
-        .getattr("get")?
-        .unbind();
+    let receive = engine.bind(py).getattr("_read_request_batch")?.unbind();
     Ok(Driver::new(Requests {
         engine,
-        get,
+        receive,
         receiving: false,
     }))
+}
+
+fn handler(kind: Admission) -> &'static str {
+    match kind {
+        Admission::Add => "_handle_add_request",
+        Admission::Update => "_handle_streaming_update",
+        Admission::Companion => "_handle_add_companion",
+        Admission::Abort => "_handle_abort",
+        Admission::Rpc => "_handle_collective_rpc",
+        Admission::Control => "_admit_control_message",
+    }
 }
 
 impl Machine for Requests {
     fn resume(&mut self, py: Python<'_>, value: Py<PyAny>) -> PyResult<Step> {
         if !self.receiving {
-            // The compatibility adapter returns True only on shutdown.
             if value.bind(py).is_truthy()? {
                 return Ok(Step::Return(py.None()));
             }
             self.receiving = true;
-            return Ok(Step::Await(self.get.call0(py)?));
+            return Ok(Step::Await(self.receive.call1(py, (BATCH_LIMIT,))?));
         }
         self.receiving = false;
         let engine = self.engine.bind(py);
-        let message = value.bind(py);
-        let kind = message.getattr("type")?.extract::<String>()?;
-        // Subclasses and shared-admission groups have their own admission
-        // rules. A run continuation is identified by class, even if its
-        // serialized type field has been edited by a caller.
-        let method = if engine.getattr("_direct_admission")?.is_truthy()?
-            && !message.is_instance(&engine.getattr("_continuation_type")?)?
-        {
-            match kind.as_str() {
-                "add_request" => "_handle_add_request",
-                "streaming_update" => "_handle_streaming_update",
-                "add_companion_request" => "_handle_add_companion",
-                "abort" => "_handle_abort",
-                "collective_rpc" => "_handle_collective_rpc",
-                _ => "_admit_control_message",
-            }
-        } else {
-            "_admit_control_message"
+        let batch = value.bind(py).cast::<PyList>()?;
+        let direct = engine.getattr("_direct_admission")?.is_truthy()?;
+        let continuation = engine.getattr("_continuation_type")?;
+        let classify = |message: &Bound<'_, PyAny>| -> PyResult<Admission> {
+            let kind = message.getattr("type")?;
+            Ok(Admission::classify(
+                kind.extract::<&str>()?,
+                direct && !message.is_instance(&continuation)?,
+            ))
         };
+        {
+            let mut stats = engine
+                .getattr("_batch_scheduler")?
+                .extract::<PyRefMut<'_, BatchScheduler>>()?;
+            stats.requests += batch.len();
+            stats.admissions += 1;
+        }
+        if batch.len() == 1 {
+            let message = batch.get_item(0)?;
+            let method = handler(classify(&message)?);
+            return Ok(Step::Await(
+                engine.call_method1(method, (message,))?.unbind(),
+            ));
+        }
+        let plan = PyList::empty(py);
+        let mut last = None;
+        for message in batch {
+            let kind = classify(&message)?;
+            if !matches!(&last, Some((prior, _)) if *prior == kind) {
+                last = Some((kind, engine.getattr(handler(kind))?));
+            }
+            let (_, callback) = last.as_ref().expect("handler just resolved");
+            plan.append((callback, message))?;
+        }
         Ok(Step::Await(
-            engine.call_method1(method, (message,))?.unbind(),
+            engine
+                .call_method1("_apply_request_batch", (plan,))?
+                .unbind(),
         ))
     }
 }

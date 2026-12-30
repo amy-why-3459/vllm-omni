@@ -63,9 +63,73 @@ impl StageOutput {
     }
 }
 
+/// Upper bound on ready messages consumed without another queue wait.
+pub const BATCH_LIMIT: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admission {
+    Add,
+    Update,
+    Companion,
+    Abort,
+    Rpc,
+    Control,
+}
+
+impl Admission {
+    pub fn classify(kind: &str, direct: bool) -> Self {
+        if !direct {
+            return Self::Control;
+        }
+        match kind {
+            "add_request" => Self::Add,
+            "streaming_update" => Self::Update,
+            "add_companion_request" => Self::Companion,
+            "abort" => Self::Abort,
+            "collective_rpc" => Self::Rpc,
+            _ => Self::Control,
+        }
+    }
+}
+
+/// Return the ready prefix only. The first barrier can invalidate any
+/// subsequent request, so do not inspect its successors until it completes.
+pub fn ready_prefix<T, E>(
+    items: impl IntoIterator<Item = T>,
+    mut ready: impl FnMut(T) -> Result<bool, E>,
+) -> Result<usize, E> {
+    let mut count = 0;
+    for item in items.into_iter().take(BATCH_LIMIT) {
+        if !ready(item)? {
+            break;
+        }
+        count += 1;
+    }
+    Ok(count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batching_stops_at_the_first_barrier_or_budget() {
+        let prefix = ready_prefix(0..100, |i| {
+            assert!(i <= 3);
+            Ok::<_, ()>(i != 3)
+        });
+        assert_eq!(prefix, Ok(3));
+        assert_eq!(ready_prefix(0..100, |_| Ok::<_, ()>(true)), Ok(BATCH_LIMIT));
+        assert_eq!(
+            ready_prefix([1], |_| Err("invalid output")),
+            Err("invalid output")
+        );
+        assert_eq!(
+            Admission::classify("add_request", false),
+            Admission::Control
+        );
+        assert_eq!(Admission::classify("add_request", true), Admission::Add);
+    }
 
     #[test]
     fn terminal_waits_for_upstream_usage_only_for_ordinary_outputs() {

@@ -15,7 +15,7 @@ def _select() -> ModuleType:
         module = import_module("vllm_omni.vllm_omni_control")
     except ImportError as exc:
         raise RuntimeError("Rebuild vLLM-Omni with its required Rust extension") from exc
-    if getattr(module, "CONTROL_API_VERSION", None) != 4:
+    if getattr(module, "CONTROL_API_VERSION", None) != 5:
         raise RuntimeError("Incompatible vllm_omni_control extension. Rebuild it from this checkout.")
     return module
 

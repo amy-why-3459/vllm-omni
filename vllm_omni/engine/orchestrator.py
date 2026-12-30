@@ -63,7 +63,11 @@ from vllm_omni.engine import (
     OmniEngineCoreRequest,
     PayloadSenderInfo,
 )
-from vllm_omni.engine.async_engine_utils import apply_omni_final_stage_metadata, scope_stage_replica_mm_uuids
+from vllm_omni.engine.async_engine_utils import (
+    OutputQueueSink,
+    apply_omni_final_stage_metadata,
+    scope_stage_replica_mm_uuids,
+)
 from vllm_omni.engine.cfg_companion_tracker import CfgCompanionTracker
 from vllm_omni.engine.dit_load_state import DitLoadState
 from vllm_omni.engine.errors import NativeKVHandoffError
@@ -376,6 +380,7 @@ class OrchestratorRequestState:
     yield_stage_output: OmniRequestOutput | None = None
     finished_final_output_stage_ids: set[int] = field(default_factory=set)
     finished_stage_ids: set[int] = field(default_factory=set)
+    progress: Any = field(init=False, repr=False, compare=False)
     pending_final_output: OutputMessage | None = None
 
     # Wall-clock timestamp when the client-facing engine request was accepted.
@@ -420,6 +425,9 @@ class OrchestratorRequestState:
     pending_upstream_first_audio: tuple[int, OmniEngineCoreOutput] | None = None
     pending_first_audio_outputs: list[tuple[int, int, Any]] = field(default_factory=list)
     trace: RequestTrace | None = None
+
+    def __post_init__(self) -> None:
+        self.progress = control.RequestProgress(self.finished_stage_ids, self.finished_final_output_stage_ids)
 
 
 @dataclass
@@ -529,6 +537,7 @@ class OrchestratorBase:
         dit_load_aware_config: list[dict[str, Any]] | None = None,
     ) -> None:
         self.tracer = tracer
+        self._batch_scheduler = control.BatchScheduler()
         self.request_async_queue = request_async_queue
         self.output_async_queue = output_async_queue
         self.rpc_async_queue = rpc_async_queue
@@ -749,6 +758,10 @@ class OrchestratorBase:
                 self._membership.shutdown()
 
             self._orch_monitor.flush()
+            logger.info(
+                "[Orchestrator] Rust batches: %d inputs in %d admissions, %d chunks in %d routing batches",
+                *self._batch_scheduler.counts(),
+            )
             if self.weight_sharing is not None:
                 if self._shared_requests is not None:
                     self._discard_shared_requests(list(self._shared_requests.pending))
@@ -840,6 +853,26 @@ class OrchestratorBase:
 
     async def _request_handler(self) -> None:
         await control.requests(self)
+
+    async def _read_request_batch(self, limit: int) -> list[EngineQueueMessage]:
+        queue = self.request_async_queue
+        batch = [await queue.get()]
+        if self._direct_admission:
+            while len(batch) < limit and isinstance(batch[-1], StageSubmissionMessage):
+                if queue.empty():
+                    break
+                try:
+                    batch.append(queue.get_nowait())
+                except asyncio.QueueEmpty:
+                    break
+        return batch
+
+    @staticmethod
+    async def _apply_request_batch(plan: list[tuple[Callable, EngineQueueMessage]]) -> bool:
+        for submit, msg in plan:
+            if await submit(msg):
+                return True
+        return False
 
     async def _admit_control_message(self, msg: EngineQueueMessage) -> bool:
         """Apply shared admission and session policies on the owning loop."""
@@ -1930,7 +1963,22 @@ class OrchestratorBase:
 
     async def _handle_processed_outputs(self, stage_id: int, replica_id: int, outputs: list[Any]) -> None:
         """Route processed stage outputs produced by one stage poll."""
-        for output in outputs:
+        batch = (
+            type(self) is Orchestrator
+            and type(getattr(self, "output_async_queue", None)) is OutputQueueSink
+            and isinstance(outputs, list)
+        )
+        cursor = 0
+        while cursor < len(outputs):
+            if batch:
+                end = self._batch_scheduler.chunks(outputs, cursor, self.request_states, stage_id)
+                if end > cursor:
+                    if self.stage_pools[stage_id].final_output:
+                        self._publish_chunks(stage_id, replica_id, outputs, cursor, end)
+                    cursor = end
+                    continue
+            output = outputs[cursor]
+            cursor += 1
             req_state = self.request_states.get(output.request_id)
             if req_state is None:
                 logger.warning(
@@ -1952,6 +2000,23 @@ class OrchestratorBase:
 
             await self._route_output(stage_id, replica_id, output, req_state, stage_metrics)
             self._note_routed_stage_output(stage_id, output, req_state)
+
+    def _publish_chunks(self, stage_id: int, replica_id: int, outputs: list[Any], start: int, end: int) -> None:
+        put = self.output_async_queue.put_nowait
+        for index in range(start, end):
+            output = outputs[index]
+            state = self.request_states[output.request_id]
+            put(
+                OutputMessage(
+                    request_id=output.request_id,
+                    stage_id=stage_id,
+                    replica_id=replica_id,
+                    engine_outputs=output,
+                    metrics=None,
+                    stage_submit_ts=state.stage_submit_ts.get(stage_id),
+                    finished=False,
+                )
+            )
 
     def _attach_finished_stage_metrics(
         self,
@@ -2476,11 +2541,8 @@ class OrchestratorBase:
         if getattr(eco, "is_segment_finished", False):
             return False
 
-        req_state.finished_stage_ids.add(stage_id)
         final_output_stage_ids = req_state.final_output_stage_ids or {req_state.final_stage_id}
-        if stage_id not in final_output_stage_ids:
-            return True
-        req_state.finished_final_output_stage_ids.add(stage_id)
+        req_state.progress.finish(stage_id, stage_id in final_output_stage_ids)
         return True
 
     def _collect_duplex_stage_work(
@@ -2581,8 +2643,7 @@ class OrchestratorBase:
             # it with the empty raw-terminal fallback below.
             pending = req_state.pending_final_output
             if pending is not None:
-                submitted_stage_ids = set(req_state.stage_submit_ts)
-                if submitted_stage_ids.issubset(req_state.finished_stage_ids):
+                if req_state.progress.drained(req_state.stage_submit_ts):
                     req_state.pending_final_output = None
                     await self.output_async_queue.put(pending)
                     await self._cleanup_request_ids(
@@ -2603,8 +2664,7 @@ class OrchestratorBase:
             if not pool.final_output:
                 continue
 
-            final_output_stage_ids = req_state.final_output_stage_ids or {req_state.final_stage_id}
-            if not final_output_stage_ids.issubset(req_state.finished_final_output_stage_ids):
+            if not req_state.progress.complete(req_state.final_output_stage_ids, req_state.final_stage_id):
                 continue
 
             final_output_type = getattr(

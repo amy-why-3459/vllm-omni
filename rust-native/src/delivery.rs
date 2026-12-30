@@ -3,7 +3,7 @@
 
 use crate::driver::{Driver, Machine, Step};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyDict, PyList, PySet};
 use vllm_omni::orchestration::{Delivery, Handoff, StageOutput};
 
 enum Phase {
@@ -62,14 +62,52 @@ pub fn route_output(
     }))
 }
 
-fn drained(state: &Bound<'_, PyAny>) -> PyResult<bool> {
-    let finished = state.getattr("finished_stage_ids")?;
-    for id in state.getattr("stage_submit_ts")?.try_iter()? {
-        if !finished.contains(id?)? {
-            return Ok(false);
+#[pyclass]
+pub struct RequestProgress {
+    finished: Py<PySet>,
+    published: Py<PySet>,
+}
+
+#[pymethods]
+impl RequestProgress {
+    #[new]
+    fn new(finished: Py<PySet>, published: Py<PySet>) -> Self {
+        Self {
+            finished,
+            published,
         }
     }
-    Ok(true)
+
+    fn finish(&self, py: Python<'_>, stage: usize, publishes: bool) -> PyResult<()> {
+        self.finished.bind(py).add(stage)?;
+        if publishes {
+            self.published.bind(py).add(stage)?;
+        }
+        Ok(())
+    }
+
+    fn complete(&self, required: &Bound<'_, PySet>, last: i64) -> PyResult<bool> {
+        let done = self.published.bind(required.py());
+        if required.is_empty() {
+            return done.contains(last);
+        }
+        for stage in required.iter() {
+            if !done.contains(stage)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn drained(&self, submitted: &Bound<'_, PyDict>) -> PyResult<bool> {
+        let finished = self.finished.bind(submitted.py());
+        for (stage, _) in submitted.iter() {
+            if !finished.contains(stage)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }
 
 impl Route {
@@ -123,25 +161,21 @@ impl Machine for Route {
                         .get_item(stage)?
                         .getattr("final_output")?
                         .is_truthy()?;
+                    let progress = state
+                        .getattr("progress")?
+                        .extract::<PyRef<'_, RequestProgress>>()?;
                     if out.terminal() {
-                        state
-                            .getattr("finished_stage_ids")?
-                            .call_method1("add", (stage,))?;
-                        if publishes {
-                            let done = state.getattr("finished_final_output_stage_ids")?;
-                            done.call_method1("add", (stage,))?;
-                            let required = state.getattr("final_output_stage_ids")?;
-                            self.complete = if required.is_truthy()? {
-                                required.call_method1("issubset", (done,))?.is_truthy()?
-                            } else {
-                                done.contains(state.getattr("final_stage_id")?)?
-                            };
-                        }
+                        progress.finish(py, stage, publishes)?;
+                        self.complete = publishes
+                            && progress.complete(
+                                state.getattr("final_output_stage_ids")?.cast()?,
+                                state.getattr("final_stage_id")?.extract()?,
+                            )?;
                     }
                     let wait = self.complete
                         && engine.getattr("async_chunk")?.is_truthy()?
                         && !out.streaming
-                        && !drained(state)?;
+                        && !progress.drained(state.getattr("stage_submit_ts")?.cast()?)?;
                     let action =
                         out.delivery(publishes, state.getattr("yield_stage_id")?.eq(stage)?, wait);
                     match action {
@@ -239,7 +273,12 @@ impl Machine for Route {
                 Phase::Flush => {
                     self.phase = Phase::Cleanup;
                     let pending = state.getattr("pending_final_output")?;
-                    if !pending.is_none() && drained(state)? {
+                    if !pending.is_none()
+                        && state
+                            .getattr("progress")?
+                            .extract::<PyRef<'_, RequestProgress>>()?
+                            .drained(state.getattr("stage_submit_ts")?.cast()?)?
+                    {
                         state.setattr("pending_final_output", py.None())?;
                         self.complete = true;
                         return send(&pending);

@@ -178,7 +178,7 @@ impl ReplayJournal {
 
 #[pymodule]
 fn vllm_omni_control(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("CONTROL_API_VERSION", 4)?;
+    module.add("CONTROL_API_VERSION", 5)?;
     module.add_function(wrap_pyfunction!(speech::audio_delta, module)?)?;
     module.add_function(wrap_pyfunction!(speech::audio_done, module)?)?;
     module.add_function(wrap_pyfunction!(speech::audio_error, module)?)?;
@@ -186,6 +186,8 @@ fn vllm_omni_control(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(speech::speech_session, module)?)?;
     module.add_function(wrap_pyfunction!(runtime::poll_outputs, module)?)?;
     module.add_function(wrap_pyfunction!(delivery::route_output, module)?)?;
+    module.add_class::<delivery::RequestProgress>()?;
+    module.add_class::<runtime::BatchScheduler>()?;
     module.add_function(wrap_pyfunction!(runtime::requests, module)?)?;
     module.add_class::<companions::CfgCompanionTracker>()?;
     module.add_class::<RouteTable>()?;

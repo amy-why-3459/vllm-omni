@@ -94,6 +94,19 @@ plan skips auxiliary duplex stages. The Rust library also provides a
 completion-driven DAG executor for in-process clients. Its worker interface
 accepts stage outputs by reference and receives aborts when a request is dropped.
 
+For turn-based requests Rust schedules up to 32 already queued submissions
+per admission. The queue adapter stops reading at the first control message
+and never waits to fill a batch. Handlers run in FIFO order in the same task.
+Shared admission and duplex sessions continue to admit one message at a time.
+
+Rust tracks each request's completed stages and final outputs using the same
+sets visible to Python. For the unbounded frontend sink it routes contiguous
+ordinary chunks from one worker result together, up to 32 at a time.
+Terminal outputs, errors, missing requests, tracing, yields, pending final
+outputs and streaming-input boundaries use ordered individual handling.
+After each such output the scheduler looks up request state again. Custom
+sinks retain their awaitable writes and backpressure. Payloads stay in Python.
+
 This document owns `AsyncOmniEngine`, `Orchestrator`, request-state creation,
 cross-stage routing, output ordering, companion tracking, control/RPC
 correlation, cancellation propagation, and terminal-state convergence.
