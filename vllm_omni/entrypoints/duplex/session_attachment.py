@@ -202,8 +202,6 @@ class RustDuplexEventJournal:
     """Rust-owned retention and sequencing, entered under the existing delivery guard."""
 
     def __init__(self, *, max_bytes: int, ttl_s: float, clock: Callable[[], float] | None = None) -> None:
-        if control is None:
-            raise RuntimeError("Rust control extension is disabled")
         self._journal = control.ReplayJournal(max_bytes, ttl_s)
         self._clock = clock or time.monotonic
 
@@ -310,13 +308,10 @@ class DuplexSessionAttachmentRegistry:
                 raise ValueError(f"duplex attachment session already exists: {session_id}")
             token = ResumeToken.generate()
             generation = 1
-            journal_type: type[DuplexEventJournal] | type[RustDuplexEventJournal] = (
-                DuplexEventJournal if control is None else RustDuplexEventJournal
-            )
             self._sessions[session_id] = _DuplexSessionAttachmentState(
                 session_id=session_id,
                 credential=DuplexResumeCredential.from_token(token),
-                journal=journal_type(
+                journal=RustDuplexEventJournal(
                     max_bytes=self._replay_max_bytes_per_session,
                     ttl_s=self._replay_ttl_s,
                     clock=self._clock,

@@ -17,6 +17,7 @@ use std::sync::Arc;
 pub mod dispatch;
 pub mod motubrain;
 pub mod rollout;
+pub mod speech;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EngineHealth {

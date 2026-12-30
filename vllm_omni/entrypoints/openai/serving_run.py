@@ -82,12 +82,7 @@ class ServingRun:
 
     async def run(self, request: RunRequest, *, request_id: str) -> RunResponse:
         """Run the stage named by `request.stage_id` and return its encoded result."""
-        if control is not None:
-            response = await control.run_stage(self, request, request_id)
-        elif request.stage_id == 0:
-            response = await self._run_entry_stage(request, request_id=request_id)
-        else:
-            response = await self._run_downstream_stage(request, request_id=request_id)
+        response = await control.run_stage(self, request, request_id)
         return self._build_stage_response(response)
 
     def _decode_input(self, encoded: str) -> NextStageInputMessage:

@@ -19,7 +19,6 @@ from vllm_omni.native_control import control
 pytestmark = [
     pytest.mark.core_model,
     pytest.mark.cpu,
-    pytest.mark.skipif(control is None, reason="requires VLLM_OMNI_NATIVE=1"),
 ]
 
 
@@ -134,3 +133,50 @@ async def test_deployment_route_dispatch_against_starlette(monkeypatch):
             await original(dict(scope), None, None)
             await native(dict(scope), None, None)
             assert len(selected) == 2 and selected[0] == selected[1], (method, path)
+
+
+@pytest.mark.asyncio
+async def test_audio_stream_waits_for_writes_and_prefixes_only_first_frame():
+    writes = []
+    blocked = asyncio.Event()
+    release = asyncio.Event()
+
+    async def chunks():
+        yield b"one"
+        assert release.is_set()
+        yield b"two"
+
+    async def start():
+        writes.append("start")
+        return b"header"
+
+    class Socket:
+        async def send_bytes(self, chunk):
+            writes.append(chunk)
+            blocked.set()
+            await release.wait()
+
+    frames = control.AudioStream()
+
+    async def send():
+        await frames.send(chunks(), Socket(), start)
+
+    task = asyncio.create_task(send())
+    try:
+        await asyncio.wait_for(blocked.wait(), timeout=2)
+        assert writes == ["start", b"headerone"]
+    finally:
+        release.set()
+        await task
+    assert writes == ["start", b"headerone", b"two"]
+    assert frames.total_bytes == 12
+
+
+@pytest.mark.asyncio
+async def test_linux_tcp_requires_listener_header_support(monkeypatch):
+    from granian import http
+
+    monkeypatch.setattr(http, "HTTP1Settings", object)
+    monkeypatch.setattr("vllm_omni.entrypoints.serve.transport.sys.platform", "linux")
+    with socket.socket() as sock, pytest.raises(RuntimeError, match="Granian wheel"):
+        await serve_http(FastAPI(), sock)

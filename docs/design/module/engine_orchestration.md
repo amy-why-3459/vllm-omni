@@ -88,7 +88,7 @@ loops share the routing and terminal handling described below.
 
 ## Ownership boundary
 
-Native mode compiles the online stage forwarding table once per orchestrator.
+Rust compiles the online stage forwarding table once per orchestrator.
 Declared downstream inputs take precedence over sequential forwarding and the
 plan skips auxiliary duplex stages. The Rust library also provides a
 completion-driven DAG executor for in-process clients. Its worker interface
@@ -243,9 +243,13 @@ keeps its existing semantics.
 
 ## Promotion gate
 
-In native mode, the event-driven orchestration loop uses the Rust
-classifier-free guidance companion tracker to defer parents, retain outputs
-in role-registration order and expand aborts to dependent requests. Its
+The required Rust extension drives queue admission and both the event-driven
+and polling output loops on the worker’s asyncio task. Awaiting worker I/O in
+that task preserves cancellation and context variables. The Rust
+classifier-free guidance companion tracker defers parents, retains outputs
+in role-registration order and expands aborts to dependent requests. Rust
+routes outputs to the client, session or next worker and delays terminal
+delivery until upstream metrics have arrived for direct chunk delivery. Its
 `Dispatcher` queues opaque stage outputs and arbitrates membership
 changes, periodic reconciliation and shutdown. Python stage pools submit
 and consume the original objects on the engine event loop.

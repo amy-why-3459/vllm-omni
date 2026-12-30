@@ -7,10 +7,14 @@ use vllm_omni::coordinator::{CoordinatorClient as Client, ReplicaStatus as Statu
 use vllm_omni::duplex::{ReplayError as Error, ReplayJournal as Journal};
 
 mod companions;
+mod delivery;
 mod dispatch;
+mod driver;
 mod pipeline;
 mod rollout;
+mod runtime;
 mod serving;
+mod speech;
 mod stage_call;
 
 type ReplicaRow = (String, String, i64, &'static str, i64, f64, f64);
@@ -174,7 +178,15 @@ impl ReplayJournal {
 
 #[pymodule]
 fn vllm_omni_control(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("CONTROL_API_VERSION", 3)?;
+    module.add("CONTROL_API_VERSION", 4)?;
+    module.add_function(wrap_pyfunction!(speech::audio_delta, module)?)?;
+    module.add_function(wrap_pyfunction!(speech::audio_done, module)?)?;
+    module.add_function(wrap_pyfunction!(speech::audio_error, module)?)?;
+    module.add_class::<speech::AudioStream>()?;
+    module.add_function(wrap_pyfunction!(speech::speech_session, module)?)?;
+    module.add_function(wrap_pyfunction!(runtime::poll_outputs, module)?)?;
+    module.add_function(wrap_pyfunction!(delivery::route_output, module)?)?;
+    module.add_function(wrap_pyfunction!(runtime::requests, module)?)?;
     module.add_class::<companions::CfgCompanionTracker>()?;
     module.add_class::<RouteTable>()?;
     module.add_class::<dispatch::StageDispatcher>()?;

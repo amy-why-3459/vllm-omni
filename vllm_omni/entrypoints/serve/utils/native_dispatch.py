@@ -85,8 +85,6 @@ class _Dispatch:
 
 def install_native_dispatch(router):
     """Replace only the routing callable underneath the configured middleware."""
-    if control is None:
-        return
     parent, attribute = router, "middleware_stack"
     layer = getattr(parent, attribute)
     while layer != router.app:

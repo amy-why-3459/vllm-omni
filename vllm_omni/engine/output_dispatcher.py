@@ -4,77 +4,48 @@
 """Wait for stage output, replica membership changes, or shutdown."""
 
 import asyncio
-import time
-from collections import deque
 from typing import Any
 
 from vllm_omni.native_control import control
 
-StageOutput = tuple[float, str, int, int, Any]
-DispatchTick = tuple[bool, bool, bool, StageOutput | None, int]
-
-
-class _PythonDispatcher:
-    def __init__(self, interval: float):
-        self.interval = interval
-        self.deadline = time.monotonic() + interval
-        self.queue: deque[StageOutput] = deque()
-        self.membership = False
-        self.stopped = False
-        self.loop = asyncio.get_running_loop()
-        self.wake = asyncio.Event()
-
-    def push(self, output: StageOutput) -> int:
-        self.queue.append(output)
-        self.wake.set()
-        return len(self.queue)
-
-    def membership_changed(self) -> None:
-        self.loop.call_soon_threadsafe(self._on_membership)
-
-    def _on_membership(self) -> None:
-        self.membership = True
-        self.wake.set()
-
-    def stop(self) -> None:
-        self.stopped = True
-        self.wake.set()
-
-    def poll(self) -> DispatchTick | None:
-        now = time.monotonic()
-        timer = now >= self.deadline
-        reconcile = self.membership or timer
-        if not (self.stopped or reconcile or self.queue):
-            return None
-        idle = timer and not self.membership and not self.queue
-        if reconcile:
-            self.deadline = now + self.interval
-        self.membership = False
-        output = self.queue.popleft() if self.queue and not self.stopped else None
-        return self.stopped, reconcile, idle, output, len(self.queue)
-
-    async def wait(self) -> None:
-        self.wake.clear()
-        try:
-            await asyncio.wait_for(self.wake.wait(), max(0.0, self.deadline - time.monotonic()))
-        except asyncio.TimeoutError:
-            pass
-
 
 class OutputDispatcher:
+    """Notify the Rust consumer on the stage clients' asyncio loop."""
+
     def __init__(self, shutdown: asyncio.Event, interval: float):
-        self.queue = control.StageDispatcher(interval) if control is not None else _PythonDispatcher(interval)
+        self.queue = control.StageDispatcher(interval)
+        self._loop = asyncio.get_running_loop()
+        self._wake = asyncio.Event()
         self._shutdown_task = asyncio.create_task(self._watch_shutdown(shutdown), name="orch-shutdown-wait")
+
+    def push(self, output: tuple[float, str, int, int, Any]) -> int:
+        depth = self.queue.push(output)
+        self._wake.set()
+        return depth
+
+    def membership_changed(self) -> None:
+        self.queue.membership_changed()
+        self._loop.call_soon_threadsafe(self._wake.set)
 
     async def _watch_shutdown(self, shutdown: asyncio.Event) -> None:
         await shutdown.wait()
         self.queue.stop()
+        self._wake.set()
 
-    async def next(self) -> DispatchTick:
+    async def wait(self, remaining: float) -> None:
+        # An output pushed since the last wait may already have been drained.
+        # Recheck the Rust queue before installing a reconciliation timer.
+        if not self._wake.is_set():
+            timer = self._loop.call_later(remaining, self._wake.set)
+            try:
+                await self._wake.wait()
+            finally:
+                timer.cancel()
+        self._wake.clear()
+
+    @staticmethod
+    async def yield_turn() -> None:
         await asyncio.sleep(0)
-        while (tick := self.queue.poll()) is None:
-            await self.queue.wait()
-        return tick
 
     async def close(self) -> None:
         self._shutdown_task.cancel()

@@ -512,6 +512,7 @@ name = "omni-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "futures-util",
  "omni-orchestrator",
  "regex",

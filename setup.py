@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from setuptools import setup
+from setuptools_rust import Binding, RustExtension
 from setuptools_scm import get_version
 
 
@@ -246,5 +247,14 @@ if __name__ == "__main__":
     # Setup configuration
     setup(
         version=get_vllm_omni_version(),
-        install_requires=install_requires,
+        install_requires=[*install_requires, "granian==2.8.10; sys_platform == 'linux'"],
+        rust_extensions=[
+            RustExtension(
+                "vllm_omni.vllm_omni_control",
+                path="rust-native/Cargo.toml",
+                binding=Binding.PyO3,
+                args=["--locked"],
+                debug=False,
+            )
+        ],
     )

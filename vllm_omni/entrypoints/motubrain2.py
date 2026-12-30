@@ -2,7 +2,6 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 """WebSocket inference for a single Motubrain 2.0 diffusion stage."""
 
-from collections import OrderedDict
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
@@ -13,13 +12,12 @@ from omegaconf import OmegaConf
 from vllm.logger import init_logger
 from vllm.utils import random_uuid
 
-from vllm_omni.entrypoints.motubrain2_codec import pack_message, unpack_message
+from vllm_omni.entrypoints.motubrain2_codec import pack_message
 from vllm_omni.inputs.data import OmniDiffusionSamplingParams
 from vllm_omni.native_control import control
 
 router = APIRouter()
 logger = init_logger(__name__)
-_MAX_REQUEST_BYTES = 64 * 1024 * 1024
 _NATIVE_OUTPUTS = ("video", "action", "decoded_action", "decoded_valid")
 
 
@@ -109,53 +107,19 @@ async def serve_motubrain2(websocket: WebSocket) -> None:
         await websocket.send_bytes(pack_message({"type": "error", "message": "Motubrain robot metadata unavailable"}))
         await websocket.close()
         return
-    session_id = "default"
-    seen: OrderedDict[str, None] = OrderedDict()
     try:
         await websocket.send_bytes(pack_message(serving.metadata))
-        if control is not None:
-            from vllm_omni.entrypoints.native_server import _ModelRuntime
+        from vllm_omni.entrypoints.native_server import _ModelRuntime
 
-            worker = _ModelRuntime(serving.engine_client, None, serving)
-            session = control.RobotSession(worker)
-            try:
-                while True:
-                    event = await websocket.receive()
-                    if event["type"] == "websocket.disconnect":
-                        return
-                    await websocket.send_bytes(await session.reply(event.get("bytes")))
-            finally:
-                await worker.close()
-        while True:
-            event = await websocket.receive()
-            if event["type"] == "websocket.disconnect":
-                return
-            message = event.get("bytes")
-            try:
-                if not isinstance(message, bytes) or len(message) > _MAX_REQUEST_BYTES:
-                    raise ValueError("Expected a binary robot observation of at most 64 MiB")
-                obs = unpack_message(message)
-                if not isinstance(obs, dict):
-                    raise ValueError("Expected a robot observation mapping")
-                endpoint = obs.pop("endpoint", "infer")
-                if endpoint == "reset":
-                    seen.clear()
-                    session_id = "default"
-                    reply = {"status": "reset successful"}
-                elif endpoint == "infer":
-                    session_id = str(obs.get("session_id") or session_id)
-                    reply = await serving.infer(obs, session_id=session_id, reset=session_id not in seen)
-                    seen[session_id] = None
-                    seen.move_to_end(session_id)
-                    if len(seen) > 1024:
-                        seen.popitem(last=False)
-                else:
-                    raise ValueError("Unknown robot endpoint")
-            except ValueError as exc:
-                reply = {"type": "error", "message": str(exc)}
-            except Exception:
-                logger.exception("Motubrain request failed")
-                reply = {"type": "error", "message": "Invalid request or inference failed"}
-            await websocket.send_bytes(pack_message(reply))
+        worker = _ModelRuntime(serving.engine_client, None, serving)
+        session = control.RobotSession(worker)
+        try:
+            while True:
+                event = await websocket.receive()
+                if event["type"] == "websocket.disconnect":
+                    return
+                await websocket.send_bytes(await session.reply(event.get("bytes")))
+        finally:
+            await worker.close()
     except WebSocketDisconnect:
         pass

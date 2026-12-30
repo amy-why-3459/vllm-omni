@@ -79,6 +79,7 @@ from vllm_omni.entrypoints.openai.tts_adapters.base import (
 from vllm_omni.entrypoints.utils import coerce_param_message_types
 from vllm_omni.inputs.data import OmniDiffusionSamplingParams
 from vllm_omni.metrics.modality import observe_audio_first_packet, observe_audio_streaming_finalize
+from vllm_omni.native_control import control
 from vllm_omni.outputs import OmniRequestOutput
 from vllm_omni.utils.speaker_cache import get_speaker_cache
 
@@ -2308,52 +2309,20 @@ class OmniOpenAIServingSpeech(OpenAIServing, AudioMixin):
                 )
             ) as chunks:
                 async for chunk in chunks:
-                    payload: dict[str, Any] = {
-                        "type": "speech.audio.delta",
-                        "audio": base64.b64encode(chunk).decode("ascii"),
-                        "response_format": response_format,
-                    }
-                    if audio_format:
-                        # Additive to the OpenAI schema: pcm deltas are
-                        # model-native s16le, not always 24 kHz mono.
-                        payload["sample_rate"] = audio_format["sample_rate"]
-                        payload["channels"] = audio_format["channels"]
-                    data = json.dumps(payload, separators=(",", ":"))
+                    metadata = (audio_format["sample_rate"], audio_format["channels"]) if audio_format else None
+                    delta = control.audio_delta(chunk, response_format, metadata)
                     emitted_audio = True
-                    yield f"event: speech.audio.delta\ndata: {data}\n\n"
-            done_payload: dict[str, Any] = {"type": "speech.audio.done"}
+                    yield delta
             duration_s = collect.get("audio_duration_s")
-            if duration_s is not None:
-                # Additive to the OpenAI schema: total duration of the audio
-                # already sent as ``speech.audio.delta`` events.
-                done_payload["duration"] = round(float(duration_s), 3)
+            duration = round(float(duration_s), 3) if duration_s is not None else None
+            usage = None
             if request is not None:
-                # Streaming path: output_tokens = sum of stage-0 deltas.
-                usage = self._build_speech_usage(request, tts_params or {}, usage_acc.total())
-                done_payload["usage"] = usage.model_dump()
-            truncated = self._length_truncated(usage_acc)
-            if truncated is not None:
-                # Additive to the OpenAI schema, like ``duration``.
-                done_payload["truncated"] = truncated
-            done = json.dumps(done_payload, separators=(",", ":"))
-            yield f"event: speech.audio.done\ndata: {done}\n\n"
+                usage = self._build_speech_usage(request, tts_params or {}, usage_acc.total()).model_dump_json()
+            yield control.audio_done(duration, usage, self._length_truncated(usage_acc))
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            error: dict[str, Any] = {
-                "message": str(e),
-                "type": "server_error",
-                "param": None,
-                "code": HTTPStatus.INTERNAL_SERVER_ERROR.value,
-            }
-            if emitted_audio:
-                error.update(partial_audio=True, action="discard")
-            error_payload: dict[str, Any] = {
-                "type": "speech.audio.error",
-                "error": error,
-            }
-            data = json.dumps(error_payload, separators=(",", ":"))
-            yield f"event: speech.audio.error\ndata: {data}\n\n"
+            yield control.audio_error(str(e), emitted_audio)
 
     @staticmethod
     def _is_timestamps_output(res) -> bool:

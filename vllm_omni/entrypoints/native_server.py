@@ -64,11 +64,11 @@ class _EncodedJSONResponse(JSONResponse):
 
 
 async def management_response(*, health: bool, engine=None, models=None) -> JSONResponse:
-    from vllm_omni_control import management_reply
+    from vllm_omni.native_control import control
 
     runtime = _ModelRuntime(engine, models, None)
     try:
-        code, body = await management_reply(runtime, health)
+        code, body = await control.management_reply(runtime, health)
         return _EncodedJSONResponse(body, status_code=code)
     finally:
         await runtime.close()
@@ -82,7 +82,7 @@ async def local_routes(engine, *, models=None, model_class_name: str | None = No
     and continue to run on its asyncio event loop. Public serving still uses
     the deployment's CLI and middleware.
     """
-    from vllm_omni_control import serve_local
+    from vllm_omni.native_control import control
 
     config = getattr(engine, "get_diffusion_od_config", None)
     od_config = config() if callable(config) else None
@@ -101,8 +101,8 @@ async def local_routes(engine, *, models=None, model_class_name: str | None = No
     runtime = _ModelRuntime(engine, models, robot)
     service = None if rollouts is None else rollouts.native_service
     if rollouts is not None and service is None:
-        raise ValueError("The rollout service requires VLLM_OMNI_NATIVE=1 to share its sessions")
-    port, server = serve_local(token, runtime, stopping, robot_enabled, metadata, service)
+        raise ValueError("The rollout service must provide the Rust session store")
+    port, server = control.serve_local(token, runtime, stopping, robot_enabled, metadata, service)
     try:
         yield port, {"Authorization": f"Bearer {token}"}
     finally:

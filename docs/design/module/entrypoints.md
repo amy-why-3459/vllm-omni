@@ -115,16 +115,17 @@ service exposes the same session IDs, step counters and worker caches on both
 interfaces.
 
 The production health and model-list endpoints also call the in-process Rust
-management API in native mode. Each query reads the current engine or model
+management API. Each query reads the current engine or model
 registry on the worker's owning event loop.
 
-With `VLLM_OMNI_NATIVE=1`, the production CLI compiles a Rust route table
+The production CLI compiles a Rust route table
 from the deployed application's registrations after applying model restrictions.
-Middleware, request validation and model handlers still run in the same Python
+Rust handles speech SSE framing and the buffered, unsplit speech WebSocket
+protocol. Model-specific split and commitment processing, middleware, request validation and model handlers still run in the same Python
 worker. On Linux TCP deployments the embedded Granian server accepts HTTP and
 WebSocket connections on the CLI's bound socket. The companion transport wheel
-exposes the configured HTTP/1 header-count limit. An upstream Granian wheel
-without that setting, explicit TLS, custom parser buffer sizes,
+exposes the configured HTTP/1 header-count limit. The Linux TCP listener requires this wheel and fails startup
+if that setting is unavailable. Explicit TLS, custom parser buffer sizes,
 nondefault keepalive configuration and transport-specific options use
 the upstream listener. Both listeners dispatch through the same route table.
 The native listener owns a duplicate of the parent's bound socket so

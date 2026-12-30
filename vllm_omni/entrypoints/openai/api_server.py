@@ -277,7 +277,6 @@ from vllm_omni.entrypoints.serve.utils.routes import (
 from vllm_omni.entrypoints.utils import PureDiffusionLauncherAdapter, mark_serve_cli_args
 from vllm_omni.errors import OmniClientError
 from vllm_omni.inputs.data import OmniDiffusionSamplingParams, OmniTextPrompt, absorb_attention_schedule_extra_args
-from vllm_omni.native_control import control
 from vllm_omni.utils.forced_aligner import build_forced_aligner_config
 from vllm_omni.utils.tracking_parser import TrackingArgumentParser, TrackingNamespace
 
@@ -2335,22 +2334,7 @@ async def health(raw_request: Request) -> JSONResponse:
     engine_client = getattr(raw_request.app.state, "engine_client", None) or getattr(
         raw_request.app.state, "diffusion_engine", None
     )
-    if control is not None:
-        return await management_response(health=True, engine=engine_client)
-    if engine_client is None:
-        return JSONResponse(
-            content={"status": "unhealthy", "reason": "No engine initialized"},
-            status_code=HTTPStatus.SERVICE_UNAVAILABLE.value,
-        )
-
-    try:
-        await engine_client.check_health()
-        return JSONResponse(content={"status": "healthy"})
-    except EngineDeadError:
-        return JSONResponse(
-            content={"status": "unhealthy"},
-            status_code=HTTPStatus.SERVICE_UNAVAILABLE.value,
-        )
+    return await management_response(health=True, engine=engine_client)
 
 
 # Remove existing models endpoint if present (from vllm imports)
@@ -2366,12 +2350,7 @@ async def show_available_models(raw_request: Request) -> JSONResponse:
     OpenAIServingModels (LLM) or _DiffusionServingModels (pure diffusion).
     """
     handler = getattr(raw_request.app.state, "openai_serving_models", None)
-    if control is not None:
-        return await management_response(health=False, models=handler)
-    if handler is not None:
-        models = await handler.show_available_models()
-        return JSONResponse(content=models.model_dump())
-    return JSONResponse(content={"object": "list", "data": []})
+    return await management_response(health=False, models=handler)
 
 
 # Image generation API endpoints

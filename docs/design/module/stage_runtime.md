@@ -73,10 +73,9 @@ remains an open design proposal. The earlier [LLM and DiT stage client and proce
 
 ## Ownership boundary
 
-The optional Rust coordinator client subscribes to the Python coordinator's
+The Rust coordinator client subscribes to the Python coordinator's
 existing ZeroMQ publisher. It replaces its full routing snapshot on receipt
-of a valid publication. Stage pools still select replicas. See
-[environment configuration](../../configuration/environment_variables.md) for backend selection.
+of a valid publication. Stage pools still select replicas.
 
 This document owns local and distributed stage placement, startup and
 readiness, one pool per logical stage, replica identity and membership,

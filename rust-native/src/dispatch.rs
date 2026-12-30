@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
+use crate::driver::Driver;
+use crate::runtime::Outputs;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3_async_runtimes::tokio as aio;
 use std::sync::Arc;
 use std::time::Duration;
 use vllm_omni::orchestration::Dispatcher;
@@ -38,11 +39,13 @@ impl StageDispatcher {
     fn stop(&self) {
         self.0.stop()
     }
-    fn wait<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let queue = self.0.clone();
-        aio::future_into_py(py, async move {
-            queue.wait().await;
-            Ok(())
+    fn run(&self, port: Py<PyAny>, engine: Py<PyAny>, reconcile: Py<PyAny>) -> Driver {
+        Driver::new(Outputs {
+            queue: self.0.clone(),
+            port,
+            reconcile,
+            engine,
+            budget: 32,
         })
     }
 }

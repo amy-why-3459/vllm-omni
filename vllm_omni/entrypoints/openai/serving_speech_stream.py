@@ -97,6 +97,7 @@ from vllm_omni.model_executor.stage_input_processors.streaming_text_frontend imp
     StreamingTextFrontendConfig,
     get_streaming_text_frontend_factory,
 )
+from vllm_omni.native_control import control
 from vllm_omni.utils.forced_aligner import extract_word_timestamps
 
 logger = init_logger(__name__)
@@ -217,6 +218,20 @@ class OmniStreamingSpeechHandler:
         self._idle_timeout = idle_timeout
         self._config_timeout = config_timeout
 
+    async def _receive_buffered(self, websocket: WebSocket, configured: bool) -> dict | None:
+        """Apply ASGI timeouts and validation before passing a frame to Rust."""
+        timeout = self._idle_timeout if configured else self._config_timeout
+        while True:
+            try:
+                raw = await asyncio.wait_for(websocket.receive_text(), timeout)
+            except asyncio.TimeoutError:
+                message = "Idle timeout: no message received" if configured else "Timeout waiting for session.config"
+                await self._send_error(websocket, message)
+                return None
+            msg = await self._parse_message(websocket, raw)
+            if msg is not None or not configured:
+                return msg
+
     async def handle_session(self, websocket: WebSocket) -> None:
         """Main loop for a single WebSocket connection.
 
@@ -240,6 +255,12 @@ class OmniStreamingSpeechHandler:
         utterance_open = False
 
         try:
+            selected = await control.speech_session(self, websocket)
+            if selected is None:
+                return
+            config, utterance_index = selected
+            assert config is not None
+            splitter = SpeechTextSplitter(config.split_granularity)
             while True:
                 # A commitment worker owns all audio/session events for its
                 # utterance. Reap it before accepting the next utterance.
@@ -1291,7 +1312,19 @@ class OmniStreamingSpeechHandler:
                         send_start=send_start,
                     )
                 else:
-                    wav_header_pending = response_format == "wav"
+
+                    async def start_stream() -> bytes | None:
+                        await send_start()
+                        if response_format != "wav":
+                            return None
+                        sample_rate = audio_format.get("sample_rate")
+                        channels = audio_format.get("channels")
+                        if sample_rate is None or channels is None:
+                            raise ValueError(
+                                "First audio output must include sample rate and channel metadata for WAV streaming"
+                            )
+                        return create_wav_header(sample_rate=sample_rate, num_channels=channels, bits_per_sample=16)
+
                     async with aclosing(
                         self._speech_service._generate_pcm_chunks(
                             generator,
@@ -1303,27 +1336,11 @@ class OmniStreamingSpeechHandler:
                             audio_format=audio_format,
                         )
                     ) as stream:
-                        async for chunk in stream:
-                            await send_start()
-                            if wav_header_pending:
-                                sample_rate = audio_format.get("sample_rate")
-                                channels = audio_format.get("channels")
-                                if sample_rate is None or channels is None:
-                                    raise ValueError(
-                                        "First audio output must include sample rate and channel metadata "
-                                        "for WAV streaming"
-                                    )
-                                chunk = (
-                                    create_wav_header(
-                                        sample_rate=sample_rate,
-                                        num_channels=channels,
-                                        bits_per_sample=16,
-                                    )
-                                    + chunk
-                                )
-                                wav_header_pending = False
-                            total_bytes += len(chunk)
-                            await websocket.send_bytes(chunk)
+                        frames = control.AudioStream()
+                        try:
+                            await frames.send(stream, websocket, start_stream)
+                        finally:
+                            total_bytes = frames.total_bytes
             else:
                 audio_bytes, _ = await self._speech_service._generate_audio_bytes(
                     request,

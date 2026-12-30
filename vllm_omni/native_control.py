@@ -1,35 +1,22 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
-"""Process-local selection of the optional CPU control-plane extension."""
+"""Load the required serving and orchestration extension once per process."""
 
-import logging
-import os
 import sysconfig
 from importlib import import_module
 from types import ModuleType
 
-logger = logging.getLogger(__name__)
 
-
-def _select() -> ModuleType | None:
-    mode = os.getenv("VLLM_OMNI_NATIVE", "0")
-    if mode == "0":
-        return None
-    if mode not in ("1", "auto"):
-        raise ValueError("VLLM_OMNI_NATIVE must be 0, auto, or 1")
+def _select() -> ModuleType:
+    if sysconfig.get_config_var("Py_GIL_DISABLED"):
+        raise RuntimeError("The Rust control extension requires a GIL-enabled Python build")
     try:
-        if sysconfig.get_config_var("Py_GIL_DISABLED"):
-            raise ImportError("the control extension requires a GIL-enabled Python build")
-        module = import_module("vllm_omni_control")
-        if getattr(module, "CONTROL_API_VERSION", None) != 3:
-            raise ImportError("incompatible vllm_omni_control API version")
+        module = import_module("vllm_omni.vllm_omni_control")
     except ImportError as exc:
-        if mode == "1":
-            raise RuntimeError(f"VLLM_OMNI_NATIVE=1 requires a compatible vllm_omni_control: {exc}") from exc
-        logger.info("Using the Python control plane: %s", exc)
-        return None
-    logger.info("Using the Rust control plane")
+        raise RuntimeError("Rebuild vLLM-Omni with its required Rust extension") from exc
+    if getattr(module, "CONTROL_API_VERSION", None) != 4:
+        raise RuntimeError("Incompatible vllm_omni_control extension. Rebuild it from this checkout.")
     return module
 
 

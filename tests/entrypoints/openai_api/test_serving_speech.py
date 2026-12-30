@@ -165,10 +165,10 @@ async def test_moss_empty_stream_is_an_error(sse, payload):
 
 
 @contextmanager
-def _capture_speech_e2e_log(caplog):
+def _capture_speech_e2e_log(caplog, module="serving_speech"):
     """Attach caplog to the speech module logger at DEBUG — the vllm logger
     chain sets propagate=False, so caplog needs the direct handler."""
-    logger = logging.getLogger("vllm_omni.entrypoints.openai.serving_speech")
+    logger = logging.getLogger(f"vllm_omni.entrypoints.openai.{module}")
     logger.addHandler(caplog.handler)
     prev = logger.level
     logger.setLevel(logging.DEBUG)
@@ -427,7 +427,8 @@ class TestAudioMixin:
         # Use a format that is not in the list of supported formats
         audio_obj = CreateAudio(audio_tensor=audio_tensor, response_format="vorbis")
 
-        response = audio_mixin.create_audio(audio_obj)
+        with _capture_speech_e2e_log(caplog, "audio_utils_mixin"):
+            response = audio_mixin.create_audio(audio_obj)
 
         # Should fall back to 'wav' (base64_encode defaults to True on CreateAudio)
         assert response.media_type == "audio/wav"

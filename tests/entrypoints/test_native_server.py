@@ -16,12 +16,6 @@ from vllm_omni.entrypoints.native_server import local_routes
 pytestmark = [pytest.mark.core_model, pytest.mark.cpu, pytest.mark.asyncio]
 
 
-@pytest.fixture(autouse=True)
-def require_native_serving():
-    if not hasattr(pytest.importorskip("vllm_omni_control"), "serve_local"):
-        pytest.skip("requires the Rust serving extension")
-
-
 async def test_native_http_contract():
     async with local_routes(None) as (port, headers):
         async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
@@ -54,10 +48,7 @@ async def test_native_http_preserves_registry_json():
 async def test_rollout_state_is_shared_with_python_api():
     from vllm_omni.entrypoints.openai.protocol.rollout import CreateSessionRequest
     from vllm_omni.entrypoints.openai.serving_rl_rollout import ServingRLRollout
-    from vllm_omni.native_control import control
 
-    if control is None:
-        pytest.skip("requires VLLM_OMNI_NATIVE=1")
     released = []
     owner = asyncio.get_running_loop()
 
@@ -109,10 +100,7 @@ async def test_rollout_state_is_shared_with_python_api():
 async def test_listener_shutdown_interrupts_its_pending_rollout(monkeypatch):
     from vllm_omni.entrypoints.openai.protocol.rollout import CreateSessionRequest
     from vllm_omni.entrypoints.openai.serving_rl_rollout import ServingRLRollout
-    from vllm_omni.native_control import control
 
-    if control is None:
-        pytest.skip("requires VLLM_OMNI_NATIVE=1")
     entered, cancelled = asyncio.Event(), asyncio.Event()
 
     async def blocked(**kwargs):

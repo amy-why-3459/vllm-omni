@@ -99,6 +99,12 @@ impl<T> Dispatcher<T> {
         })
     }
 
+    /// Deadline for callers integrating the dispatcher with another executor.
+    pub fn time_to_reconcile(&self) -> Duration {
+        let state = self.state.lock().expect("dispatcher state poisoned");
+        state.deadline.saturating_duration_since(Instant::now())
+    }
+
     /// Wait without removing anything. Cancelling a waiting consumer cannot
     /// discard an output that arrived at the same time.
     pub async fn wait(&self) {

@@ -25,8 +25,10 @@ vLLM-Omni is quickly evolving, please see the [installation guide](../getting_st
 
 From a Linux source checkout, activate a GIL-enabled Python 3.11–3.14
 environment. Install a Rust toolchain with Cargo and a C/C++ toolchain for
-ZeroMQ. The following commands check both Cargo manifests, run the Rust
-library tests, and build the release libraries and PyO3 wheel.
+ZeroMQ. Installing the Python package, including an editable install, builds
+the required control extension through setuptools-rust. A missing or mismatched
+extension stops serving at import. The following commands check both Cargo manifests, run the Rust
+library tests, and build the release libraries and Python package wheel.
 
 ```bash
 rustup component add rustfmt clippy
@@ -38,15 +40,17 @@ For one stage, pass `check`, `test`, or `build`. Cargo uses the checked-in
 lockfiles and shares `target/rust/` across stages. Set `CARGO_TARGET_DIR`
 to reuse another build directory. Set `PYTHON` to select an interpreter.
 Linux builds also produce a Granian wheel for the selected Python interpreter.
-The patch exposes Hyper's HTTP/1 header-count setting to the listener.
+The Linux TCP listener requires the patched wheel to configure Hyper’s
+HTTP/1 header-count limit.
 The script verifies the upstream source archive against its pinned SHA-256.
 Set `GRANIAN_SDIST` to use a local copy of that archive.
-In an editable vLLM-Omni development environment, install both wheels and run the CPU
-interoperability tests with the Rust backend enabled.
+Install the two wheels together. For editable development install only the
+Granian wheel and run `python -m pip install -e .` instead of installing the
+project wheel. Run the CPU interoperability tests in the same environment.
 
 ```bash
 python -m pip install dist/rust/*.whl
-VLLM_OMNI_NATIVE=1 python -m pytest -q \
+python -m pytest -q \
     tests/distributed/omni_coordinator/test_omni_coordinator.py \
     tests/entrypoints/openai/test_duplex_session_attachment.py \
     tests/engine/test_native_pipeline.py \

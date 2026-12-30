@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use vllm_omni::orchestration::Companions;
 
-#[pyclass(module = "vllm_omni_control")]
+#[pyclass(module = "vllm_omni.vllm_omni_control")]
 pub struct CfgCompanionTracker(Companions<Py<PyAny>>);
 
 #[pymethods]

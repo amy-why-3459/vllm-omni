@@ -109,13 +109,13 @@ def _get_function_source(source: str, class_name: str | None, func_name: str) ->
             if name in seen or name not in classes:
                 continue
             seen.add(name)
-            node = classes[name]
-            for item in node.body:
+            owner = classes[name]
+            for item in owner.body:
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == func_name:
                     result = ast.get_source_segment(source, item)
                     assert result is not None, f"{class_name}.{func_name} source not found"
                     return result
-            pending.extend(base.id for base in node.bases if isinstance(base, ast.Name))
+            pending.extend(base.id for base in owner.bases if isinstance(base, ast.Name))
     else:
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == func_name:
@@ -203,7 +203,7 @@ class TestMetricKeys:
 
         # Absorb before routing, or a sentinel reaches the downstream consumer
         # as if it were a real request output.
-        for loop_name in ("_orchestration_loop", "_orchestration_loop_event_driven"):
+        for loop_name in ("_poll_worker", "_process_stage_event"):
             loop_source = _get_function_source(source, "Orchestrator", loop_name)
             absorb_pos = loop_source.index("self._absorb_diffusion_metrics(")
             route_pos = loop_source.index("record_output_timestamps(")

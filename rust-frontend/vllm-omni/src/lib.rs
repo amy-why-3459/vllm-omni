@@ -62,6 +62,7 @@ pub mod duplex {
 /// ```
 pub mod orchestration {
     pub use omni_orchestrator::companions::Companions;
+    pub use omni_orchestrator::delivery::{Delivery, Handoff, StageOutput};
     pub use omni_orchestrator::dispatch::{Dispatcher, Tick};
     pub use omni_orchestrator::forward::forwarding_plan;
     pub use omni_orchestrator::graph::{Execution, GraphError, StageGraph, StageId};

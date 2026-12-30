@@ -14,33 +14,27 @@ from __future__ import annotations
 import asyncio
 import binascii
 import json
-import time
 import weakref
 from collections import abc
 from typing import Any
 
 import numpy as np
 from vllm.logger import init_logger
-from vllm.utils import random_uuid
 
 from vllm_omni.entrypoints.openai.protocol.rollout import (
     Action,
     CreateSessionRequest,
     CreateSessionResponse,
-    ErrorObject,
     Observation,
     ResetSessionResponse,
     RolloutStepRequest,
     RolloutStepResponse,
-    SessionMetadata,
     SessionStatusResponse,
 )
 from vllm_omni.entrypoints.openai.rollout_session import (
-    RolloutSession,
     RolloutSessionCapacityError,
     RolloutSessionClosedError,
     RolloutSessionNotFoundError,
-    RolloutSessionStore,
 )
 from vllm_omni.entrypoints.openpi.serving import ServingRealtimeRobotOpenPI
 from vllm_omni.native_control import control
@@ -109,22 +103,15 @@ class ServingRLRollout:
     """HTTP serving layer for RL rollout sessions.
 
     Wraps ServingRealtimeRobotOpenPI for world_model_env mode.
-    Session state and committed_step_id tracking live in RolloutSessionStore.
+    Rust owns session state and commits successful steps.
     """
 
     def __init__(self, openpi_serving: ServingRealtimeRobotOpenPI) -> None:
         self._openpi = openpi_serving
-        self.native_service = None
-        if control is None:
-            self._store = RolloutSessionStore()
-        else:
-            self._worker_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
-            self.native_service = control.RolloutService(
-                weakref.proxy(self), getattr(openpi_serving, "model_name", None)
-            )
+        self._worker_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+        self.native_service = control.RolloutService(weakref.proxy(self), getattr(openpi_serving, "model_name", None))
 
     async def _native_request(self, operation, session_id="", request=None):
-        assert self.native_service is not None
         body = request.model_dump_json().encode() if request is not None else None
         code, data = await self.native_service.request(operation, session_id, body)
         if code >= 400:
@@ -157,164 +144,24 @@ class ServingRLRollout:
     # ------------------------------------------------------------------ #
 
     async def create_session(self, req: CreateSessionRequest) -> CreateSessionResponse:
-        if self.native_service is not None:
-            return CreateSessionResponse.model_validate_json(await self._native_request("create", request=req))
-        self._validate_model(req.model)
-        session_id = random_uuid()
-        session = await self._store.create(
-            session_id=session_id,
-            model=req.model,
-            mode=req.mode,
-        )
-        logger.info("Created rollout session %s mode=%s", session_id, req.mode)
-        return CreateSessionResponse(
-            session_id=session_id,
-            mode=session.mode,
-            created_at=session.created_at,
-        )
+        return CreateSessionResponse.model_validate_json(await self._native_request("create", request=req))
 
     async def reset_session(self, session_id: str) -> ResetSessionResponse:
-        if self.native_service is not None:
-            return ResetSessionResponse.model_validate_json(await self._native_request("reset", session_id))
-        session = await self._store.reset(session_id)
-        # Next infer still passes reset=True; drop GPU KV now if the engine
-        # session is reachable from this process.
-        self._drop_engine_session(session_id)
-        logger.info("Reset rollout session %s", session_id)
-        return ResetSessionResponse(
-            session_id=session_id,
-            committed_step_id=session.committed_step_id,
-        )
+        return ResetSessionResponse.model_validate_json(await self._native_request("reset", session_id))
 
     async def close_session(self, session_id: str) -> None:
-        if self.native_service is not None:
-            await self._native_request("close", session_id)
-            return
-        await self._store.close(session_id)
-        self._drop_engine_session(session_id)
-        self._drop_engine_session(f"{session_id}:stateless")
-        logger.info("Closed rollout session %s", session_id)
+        await self._native_request("close", session_id)
 
     async def get_status(self, session_id: str) -> SessionStatusResponse:
-        if self.native_service is not None:
-            return SessionStatusResponse.model_validate_json(await self._native_request("status", session_id))
-        session = await self._store.get(session_id, include_closed=True)
-        return SessionStatusResponse(
-            session_id=session_id,
-            committed_step_id=session.committed_step_id,
-            context_length=session.context_length,
-            closed=session.closed,
-        )
-
-    # ------------------------------------------------------------------ #
-    # Step                                                                 #
-    # ------------------------------------------------------------------ #
+        return SessionStatusResponse.model_validate_json(await self._native_request("status", session_id))
 
     async def step(
         self,
         session_id: str,
         req: RolloutStepRequest,
     ) -> RolloutStepResponse:
-        if self.native_service is not None:
-            result = await self.native_service.step(session_id, req.step_id, req.use_session_context, req)
-            return RolloutStepResponse.model_validate_json(result)
-        try:
-            session = await self._store.get(session_id)
-        except RolloutSessionNotFoundError:
-            return self._error_response(
-                req.step_id,
-                -1,
-                0,
-                "session_not_found",
-                f"Session {session_id!r} does not exist.",
-            )
-        except RolloutSessionClosedError:
-            return self._error_response(
-                req.step_id,
-                -1,
-                0,
-                "session_closed",
-                f"Session {session_id!r} is closed.",
-            )
-
-        async with session.lock:
-            return await self._run_step(session, req)
-
-    async def _run_step(
-        self,
-        session: RolloutSession,
-        req: RolloutStepRequest,
-    ) -> RolloutStepResponse:
-        t0 = time.perf_counter()
-        committed = session.committed_step_id
-
-        if req.use_session_context:
-            expected_step_id = committed + 1
-            if req.step_id != expected_step_id:
-                if req.step_id <= committed:
-                    code = "step_already_committed"
-                    message = f"Step {req.step_id} is already committed; highest committed step is {committed}."
-                else:
-                    code = "step_out_of_order"
-                    message = f"Expected step_id {expected_step_id}, got {req.step_id}."
-                return self._error_response(
-                    req.step_id,
-                    committed,
-                    session.context_length,
-                    code,
-                    message,
-                )
-
-        # reset=True on first call after session create/reset
-        reset = committed == -1 or not req.use_session_context
-        engine_session_id = session.session_id
-        if not req.use_session_context:
-            engine_session_id = f"{session.session_id}:stateless"
-        try:
-            robot_obs = _merge_action_into_obs(req.observation, req.action)
-            video_out = await self._infer_world_model(
-                obs=robot_obs,
-                session_id=engine_session_id,
-                reset=reset,
-            )
-            next_observation = _encode_video_output(video_out)
-        except ValueError as exc:
-            logger.info("Invalid rollout step %d for session %s: %s", req.step_id, session.session_id, exc)
-            return self._error_response(
-                req.step_id,
-                committed,
-                session.context_length,
-                "invalid_request",
-                str(exc),
-            )
-        except Exception as exc:
-            logger.exception("Step %d failed for session %s", req.step_id, session.session_id)
-            # Do NOT advance committed_step_id on failure (RFC section 6.5).
-            return self._error_response(
-                req.step_id,
-                committed,
-                session.context_length,
-                "inference_error",
-                str(exc),
-            )
-
-        if req.use_session_context:
-            # Only advance committed_step_id on successful contextual steps.
-            await self._store.advance(session.session_id, req.step_id)
-            committed = req.step_id
-
-        latency_ms = (time.perf_counter() - t0) * 1000.0
-        metadata = SessionMetadata(
-            latency_ms=round(latency_ms, 2),
-            steps_generated=1,
-            context_length=session.context_length,
-            committed_step_id=committed,
-        )
-        return RolloutStepResponse(
-            step_id=req.step_id,
-            next_observation=next_observation,
-            model_metadata=metadata,
-        )
+        result = await self.native_service.step(session_id, req.step_id, req.use_session_context, req)
+        return RolloutStepResponse.model_validate_json(result)
 
     async def _infer_world_model(
         self,
@@ -381,43 +228,3 @@ class ServingRLRollout:
             drop(session_id)
         except Exception:
             logger.exception("Failed to drop engine session %s", session_id)
-
-    # ------------------------------------------------------------------ #
-    # Helpers                                                              #
-    # ------------------------------------------------------------------ #
-
-    def _validate_model(self, requested_model: str) -> None:
-        served_model = getattr(self._openpi, "model_name", None)
-        if served_model is None:
-            return
-        if requested_model == served_model:
-            return
-        if requested_model.lower() == "dreamzero" and "dreamzero" in served_model.lower():
-            return
-        raise ValueError(f"Requested rollout model {requested_model!r} does not match served model {served_model!r}.")
-
-    @staticmethod
-    def _error_response(
-        step_id: int,
-        committed_step_id: int,
-        context_length: int,
-        code: str,
-        message: str,
-    ) -> RolloutStepResponse:
-        metadata = SessionMetadata(
-            latency_ms=0.0,
-            steps_generated=0,
-            context_length=context_length,
-            committed_step_id=committed_step_id,
-        )
-        return RolloutStepResponse(
-            step_id=step_id,
-            next_observation=None,
-            model_metadata=metadata,
-            error=ErrorObject(
-                code=code,
-                message=message,
-                step_id=step_id,
-                committed_step_id=committed_step_id,
-            ),
-        )

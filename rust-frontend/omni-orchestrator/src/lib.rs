@@ -7,6 +7,7 @@
 use std::collections::VecDeque;
 
 pub mod companions;
+pub mod delivery;
 pub mod dispatch;
 pub mod forward;
 pub mod graph;

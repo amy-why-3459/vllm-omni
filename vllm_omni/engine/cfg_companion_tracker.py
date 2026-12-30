@@ -154,7 +154,7 @@ class PythonCfgCompanionTracker:
         return all_request_ids
 
 
-if TYPE_CHECKING or control is None:
+if TYPE_CHECKING:
     CfgCompanionTracker = PythonCfgCompanionTracker
 else:
     CfgCompanionTracker = control.CfgCompanionTracker

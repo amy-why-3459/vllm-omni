@@ -16,8 +16,6 @@ from vllm.entrypoints.launchers.utils.constants import (
 )
 from vllm.logger import init_logger
 
-from vllm_omni.native_control import control
-
 logger = init_logger(__name__)
 
 
@@ -33,10 +31,6 @@ def _native_listener_supported(sock, options):
             "enable_ssl_refresh",
         )
     ):
-        return False
-    from granian.http import HTTP1Settings
-
-    if not hasattr(HTTP1Settings, "max_headers"):
         return False
     if options.get("h11_max_incomplete_event_size") not in (None, H11_MAX_INCOMPLETE_EVENT_SIZE_DEFAULT):
         return False
@@ -59,15 +53,20 @@ def _native_listener_supported(sock, options):
 
 
 async def serve_http(app, sock, **options):
-    if control is None or not _native_listener_supported(sock, options):
-        if control is not None:
-            logger.info("Using upstream HTTP transport for the configured socket or protocol options")
+    if not _native_listener_supported(sock, options):
+        logger.info("Using upstream HTTP transport for the configured socket or protocol options")
         return await serve_uvicorn(app, sock=sock, **options)
     from granian.constants import HTTPModes, Interfaces
     from granian.http import HTTP1Settings
     from granian.net import SocketHolder
     from granian.server.embed import Server
     from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    if not hasattr(HTTP1Settings, "max_headers"):
+        raise RuntimeError(
+            "The Rust listener requires the Granian wheel built by scripts/build_rust.sh "
+            "to enforce the configured HTTP header limit."
+        )
 
     class Listener(Server):
         def _init_shared_socket(self):
@@ -83,6 +82,9 @@ async def serve_http(app, sock, **options):
             if value:
                 self.stop()
 
+    # The first binary audio frame follows a short metadata frame. Avoid
+    # waiting for a delayed ACK before delivering the first samples.
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     addr = sock.getsockname()
     application = ProxyHeadersMiddleware(app, trusted_hosts=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"))
     listener = Listener(
