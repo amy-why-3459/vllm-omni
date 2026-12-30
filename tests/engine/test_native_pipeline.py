@@ -144,7 +144,7 @@ def submission(index):
 
 
 async def test_ready_admissions_cross_once_per_batch_and_stop_at_shutdown():
-    queue = asyncio.Queue()
+    queue: asyncio.Queue[object] = asyncio.Queue()
     engine = make_engine(queue)
     seen = []
     batches = []
@@ -174,16 +174,17 @@ async def test_ready_admissions_cross_once_per_batch_and_stop_at_shutdown():
     queue.put_nowait(AbortRequestMessage(request_ids=["0"]))
     queue.put_nowait(submission(35))
     queue.put_nowait(ShutdownRequestMessage())
-    queue.put_nowait(submission(36))
+    unread = submission(36)
+    queue.put_nowait(unread)
     await asyncio.wait_for(engine._request_handler(), 2)
     assert seen == [*map(str, range(35)), "abort", "35"]
     assert batches == [32, 4, 2]
     assert engine._batch_scheduler.counts() == (38, 3, 0, 0)
-    assert queue.get_nowait().request_id == "36"
+    assert queue.get_nowait() is unread
 
 
 async def test_cancel_in_ready_batch_never_submits_the_tail():
-    queue = asyncio.Queue()
+    queue: asyncio.Queue[object] = asyncio.Queue()
     engine = make_engine(queue)
     seen = []
     started = asyncio.Event()
