@@ -6,12 +6,13 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: bash scripts/build_rust.sh [all|check|test|build]
+Usage: bash scripts/build_rust.sh [all|check|test|build|transport]
 
   all     Run checks and Rust tests, then build the release libraries and wheel (default).
   check   Check formatting and lint both Cargo manifests.
   test    Run the Rust library tests.
-  build   Build release libraries in Cargo's target directory and a wheel in dist/rust/.
+  build   Build release libraries and all required wheels in dist/rust/.
+  transport  Build just the required Linux transport wheel for an editable install.
 
 Use PYTHON to select the Python interpreter (default: python).
 Use CARGO_TARGET_DIR to select Cargo's build directory (default: target/rust/).
@@ -24,7 +25,7 @@ if (( $# > 1 )); then
 fi
 stage=${1:-all}
 case "$stage" in
-    all|check|test|build) ;;
+    all|check|test|build|transport) ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
 esac
@@ -48,7 +49,8 @@ fi
 if [[ $stage == all || $stage == build ]]; then
     cargo build --locked --release --workspace --all-features --manifest-path "$frontend"
     "${PYTHON:-python}" -m pip wheel --no-deps --wheel-dir "$root/dist/rust" "$root"
-    if [[ $(uname -s) == Linux ]]; then
-        bash "$root/rust-native/transport/build.sh" "$root/dist/rust"
-    fi
+fi
+
+if [[ $(uname -s) == Linux && ( $stage == all || $stage == build || $stage == transport ) ]]; then
+    bash "$root/rust-native/transport/build.sh" "$root/dist/rust"
 fi

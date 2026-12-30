@@ -57,6 +57,17 @@ overrides. The loader ignores these settings and logs a warning.
 
 ## Source development and demo dependencies
 
+Source installations require Cargo and a C/C++ toolchain for ZeroMQ.
+On Linux, build the pinned Granian transport wheel for the active Python
+interpreter before installing the project. The stock wheel lacks the HTTP
+header-count setting. From the checkout, run the following commands.
+
+```bash
+uv pip install 'maturin[patchelf]>=1.14,<2'
+bash scripts/build_rust.sh transport
+uv pip install --find-links dist/rust -e .
+```
+
 For a source installation, the `[dev]` and `[demo]` extras need a temporary
 Gradio source backport to satisfy vLLM's Pillow 13 requirement. From the repository
 root, after installing the matching vLLM runtime for your platform. The builder

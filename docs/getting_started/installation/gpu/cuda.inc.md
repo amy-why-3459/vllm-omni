@@ -97,7 +97,10 @@ Since vllm-omni is rapidly evolving, it's recommended to install it from source
 ```bash
 git clone https://github.com/vllm-project/vllm-omni.git
 cd vllm-omni
-uv pip install -e .
+# Install Cargo and a C/C++ toolchain first.
+uv pip install 'maturin[patchelf]>=1.14,<2'
+bash scripts/build_rust.sh transport
+uv pip install --find-links dist/rust -e .
 ```
 
 The Torch 2.14 CUDA environment declares cuDNN 9.24 as an exact Python

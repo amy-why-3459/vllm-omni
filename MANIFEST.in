@@ -1,3 +1,5 @@
+include scripts/build_rust.sh
+include rust-native/transport/build.sh rust-native/transport/http1-settings.patch
 recursive-include requirements *.txt
 recursive-include rust-native Cargo.toml Cargo.lock *.rs
 recursive-include rust-frontend Cargo.toml Cargo.lock *.rs

@@ -36,7 +36,7 @@ python -m pip install 'maturin[patchelf]>=1.14,<2'
 bash scripts/build_rust.sh
 ```
 
-For one stage, pass `check`, `test`, or `build`. Cargo uses the checked-in
+For one stage, pass `check`, `test`, `build`, or `transport`. Cargo uses the checked-in
 lockfiles and shares `target/rust/` across stages. Set `CARGO_TARGET_DIR`
 to reuse another build directory. Set `PYTHON` to select an interpreter.
 Linux builds also produce a Granian wheel for the selected Python interpreter.
@@ -44,9 +44,11 @@ The Linux TCP listener requires the patched wheel to configure Hyper’s
 HTTP/1 header-count limit.
 The script verifies the upstream source archive against its pinned SHA-256.
 Set `GRANIAN_SDIST` to use a local copy of that archive.
-Install the two wheels together. For editable development install only the
-Granian wheel and run `python -m pip install -e .` instead of installing the
-project wheel. Run the CPU interoperability tests in the same environment.
+Linux packages require `granian==2.8.10+omni.1`. Distribute the matching
+transport wheel alongside the project wheel. For editable development, run
+`bash scripts/build_rust.sh transport` and then
+`python -m pip install --find-links dist/rust -e .`. To install the release
+wheels and run the CPU interoperability tests, use the following commands.
 
 ```bash
 python -m pip install dist/rust/*.whl

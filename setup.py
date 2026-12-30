@@ -247,7 +247,7 @@ if __name__ == "__main__":
     # Setup configuration
     setup(
         version=get_vllm_omni_version(),
-        install_requires=[*install_requires, "granian==2.8.10; sys_platform == 'linux'"],
+        install_requires=[*install_requires, "granian==2.8.10+omni.1; sys_platform == 'linux'"],
         rust_extensions=[
             RustExtension(
                 "vllm_omni.vllm_omni_control",
